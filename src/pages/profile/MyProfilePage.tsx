@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
-import { api } from '../../services/api';
 import { 
     User as UserIcon, 
     Mail, 
@@ -15,14 +14,22 @@ import {
     Wallet, 
     AlertTriangle, 
     Save, 
-    History,
-    ChevronRight
+    History
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useNavigate } from 'react-router-dom';
+import type { Owner } from '../../types';
 
-const InputField = ({ label, name, type = "text", value, onChange, disabled = false }: any) => (
+interface InputFieldProps {
+    label: string;
+    type?: string;
+    value?: string | number;
+    onChange: (e: ChangeEvent<HTMLInputElement>) => void;
+    disabled?: boolean;
+}
+
+const InputField = ({ label, type = "text", value, onChange, disabled = false }: InputFieldProps) => (
     <div className="flex flex-col">
         <label className="text-sm font-semibold text-slate-700 mb-1">{label}</label>
         <input
@@ -42,7 +49,7 @@ const MyProfilePage = () => {
 
     const myProfile = owners.find(o => o.id === currentUser?.id);
     const [isEditing, setIsEditing] = useState(false);
-    const [formData, setFormData] = useState<any>(myProfile || {});
+    const [formData, setFormData] = useState<Partial<Owner>>(myProfile || {});
 
     if (!myProfile) {
         return (
@@ -122,7 +129,7 @@ const MyProfilePage = () => {
                     <Card className="p-8 text-center flex flex-col items-center">
                         {getAvatar(myProfile.nombre)}
                         <h2 className="text-2xl font-bold text-slate-900 mt-6">{myProfile.nombre}</h2>
-                        <Badge variant="primary" className="mt-2 px-4 py-1">Vecino Propietario</Badge>
+                        <Badge variant="info" className="mt-2 px-4 py-1">Vecino Propietario</Badge>
                         
                         <div className="w-full mt-8 space-y-4 text-left">
                             <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
@@ -169,8 +176,8 @@ const MyProfilePage = () => {
                                     <div className="min-w-0">
                                         <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Fecha de Alta</p>
                                         <p className="text-sm font-bold text-slate-700">
-                                            {myProfile.fecha_alta || myProfile.fechaAlta 
-                                                ? format(new Date(myProfile.fecha_alta || myProfile.fechaAlta), 'dd/MM/yyyy', { locale: es }) 
+                                            {myProfile.fechaAlta
+                                                ? format(new Date(myProfile.fechaAlta), 'dd/MM/yyyy', { locale: es }) 
                                                 : 'No disponible'}
                                         </p>
                                     </div>
@@ -192,24 +199,24 @@ const MyProfilePage = () => {
                                 <InputField 
                                     label="Nombre Completo" 
                                     value={formData.nombre} 
-                                    onChange={(e: any) => setFormData({...formData, nombre: e.target.value})} 
+                                    onChange={(e) => setFormData({...formData, nombre: e.target.value})} 
                                 />
                                 <InputField 
                                     label="Email" 
                                     type="email" 
                                     value={formData.email} 
-                                    onChange={(e: any) => setFormData({...formData, email: e.target.value})} 
+                                    onChange={(e) => setFormData({...formData, email: e.target.value})} 
                                 />
                                 <InputField 
                                     label="Teléfono" 
                                     type="tel" 
                                     value={formData.telefono} 
-                                    onChange={(e: any) => setFormData({...formData, telefono: e.target.value})} 
+                                    onChange={(e) => setFormData({...formData, telefono: e.target.value})} 
                                 />
                                 <InputField 
                                     label="DNI / NIE" 
                                     value={formData.dni} 
-                                    onChange={(e: any) => setFormData({...formData, dni: e.target.value})} 
+                                    onChange={(e) => setFormData({...formData, dni: e.target.value})} 
                                 />
                             </div>
                         </Card>

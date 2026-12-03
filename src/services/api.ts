@@ -66,6 +66,13 @@ const mapEvent = (e: any) => ({
     fechaCreacion: e.fecha_creacion ?? e.fechaCreacion
 });
 
+const mapAnnouncement = (a: any) => ({
+    ...a,
+    fecha: a.fecha_creacion ?? a.fecha,
+    autorId: a.autor_id ?? a.autorId,
+    comunidadId: a.comunidad_id ?? a.comunidadId
+});
+
 const mapUser = (u: any) => ({
     ...u,
     rol: u.rol ?? u.role,
@@ -139,33 +146,33 @@ export const usersAPI = {
     },
 
     update: async (id: number, userData: any) => {
-      console.log('=== UPDATE SUPABASE ===');
-      console.log('ID recibido:', id);
-      
-      const updateData = {
-        nombre: userData.nombre,
-        email: userData.email,
-        rol: userData.rol || userData.role,
-        telefono: userData.telefono || null,
-        dni: userData.dni || null,
-        piso: userData.piso || null,
-        puerta: userData.puerta || null,
-        coeficiente: userData.coeficiente || null,
-        fecha_alta: userData.fechaAlta || userData.fecha_alta || null,
-        notas: userData.notas || null,
-        comunidad_id: userData.comunidadId || userData.comunidad_id || 1
-      };
-      
-      console.log('Datos a actualizar:', updateData);
-      
-      const { data, error } = await supabase
-        .from('usuarios')
-        .update(updateData)
-        .match({ id: id })
-        .select('*');
-        
-      console.log('Respuesta:', data, error);
-      return handleResponse({ data: data ? data[0] : null, error }, mapUser);
+        console.log('=== UPDATE SUPABASE ===');
+        console.log('ID recibido:', id);
+
+        const updateData = {
+            nombre: userData.nombre,
+            email: userData.email,
+            rol: userData.rol || userData.role,
+            telefono: userData.telefono || null,
+            dni: userData.dni || null,
+            piso: userData.piso || null,
+            puerta: userData.puerta || null,
+            coeficiente: userData.coeficiente || null,
+            fecha_alta: userData.fechaAlta || userData.fecha_alta || null,
+            notas: userData.notas || null,
+            comunidad_id: userData.comunidadId || userData.comunidad_id || 1
+        };
+
+        console.log('Datos a actualizar:', updateData);
+
+        const { data, error } = await supabase
+            .from('usuarios')
+            .update(updateData)
+            .match({ id: id })
+            .select('*');
+
+        console.log('Respuesta:', data, error);
+        return handleResponse({ data: data ? data[0] : null, error }, mapUser);
     },
 
     delete: async (id: number) => {
@@ -418,7 +425,7 @@ export const announcementsAPI = {
     getAll: async (comunidadId?: number) => {
         let query = supabase.from('anuncios').select('*');
         if (comunidadId) query = query.eq('comunidad_id', comunidadId);
-        return handleResponse(await query.order('fecha_creacion', { ascending: false }));
+        return handleResponse(await query.order('fecha_creacion', { ascending: false }), mapAnnouncement);
     },
 
     create: async (announcementData: any) => {
@@ -427,9 +434,10 @@ export const announcementsAPI = {
             contenido: announcementData.contenido,
             importancia: announcementData.importancia || 'normal',
             autor_id: announcementData.autorId || announcementData.autor_id,
-            fecha_creacion: new Date().toISOString()
+            fecha_creacion: new Date().toISOString(),
+            comunidad_id: announcementData.comunidadId || announcementData.comunidad_id || 1
         };
-        return handleResponse(await supabase.from('anuncios').insert([dbData]).select().single());
+        return handleResponse(await supabase.from('anuncios').insert([dbData]).select().single(), mapAnnouncement);
     },
 };
 

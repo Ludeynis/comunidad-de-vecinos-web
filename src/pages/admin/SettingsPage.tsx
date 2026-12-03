@@ -4,12 +4,28 @@ import { useToast } from '../../context/ToastContext';
 import { Card } from '../../components/ui/Card';
 import { Save, Building, Bell, Shield, Database } from 'lucide-react';
 
+interface CommunitySettings {
+    name: string;
+    address: string;
+    city: string;
+    cif: string;
+    email: string;
+    phone: string;
+}
+
+interface NotificationSettings {
+    emailAlerts: boolean;
+    maintenanceUpdates: boolean;
+    paymentReminders: boolean;
+    newDocuments: boolean;
+}
+
 const SettingsPage = () => {
     const { addToast } = useToast();
     const { settings, updateSettings } = useData();
 
     // Initialize state from context settings
-    const [communityInfo, setCommunityInfo] = useState(settings?.communityInfo || {
+    const [communityInfo, setCommunityInfo] = useState<CommunitySettings>(settings?.communityInfo || {
         name: 'Comunidad de Propietarios Las Encinas',
         address: 'C/ Mayor, 123',
         city: '28001 Madrid',
@@ -18,7 +34,7 @@ const SettingsPage = () => {
         phone: '912345678'
     });
 
-    const [notifications, setNotifications] = useState(settings?.notifications || {
+    const [notifications, setNotifications] = useState<NotificationSettings>(settings?.notifications || {
         emailAlerts: true,
         maintenanceUpdates: true,
         paymentReminders: true,
@@ -29,8 +45,8 @@ const SettingsPage = () => {
         setCommunityInfo({ ...communityInfo, [e.target.name]: e.target.value });
     };
 
-    const handleNotificationChange = (key: string) => {
-        setNotifications(prev => ({ ...prev, [key as keyof typeof notifications]: !prev[key as keyof typeof notifications] }));
+    const handleNotificationChange = (key: keyof NotificationSettings) => {
+        setNotifications(prev => ({ ...prev, [key]: !prev[key] }));
     };
 
     const handleSave = (e: React.FormEvent) => {

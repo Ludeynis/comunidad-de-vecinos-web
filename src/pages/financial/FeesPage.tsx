@@ -168,7 +168,9 @@ const FeesPage = () => {
         const propietarioId = fee.propietarioId ?? (fee as any).propietario_id;
         const feeRecibo = fee.recibo ?? (fee as any).recibo ?? `REC-${fee.id}-${feeAnio}-${feeMes}-${propietarioId}`;
         
-        const community = communities.find(c => c.id === (fee.comunidad_id ?? (fee as any).comunidadId)) || currentUser?.communities?.[0];
+        const community =
+            communities.find(c => c.id === (fee.comunidad_id ?? fee.comunidadId)) ||
+            communities.find(c => c.id === currentUser?.communities?.[0]);
         const communityName = community?.nombre || 'Comunidad de Vecinos';
         const communityAddress = community?.direccion || 'Dirección de la comunidad';
 

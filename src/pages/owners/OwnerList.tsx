@@ -1,15 +1,13 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo, type ChangeEvent } from 'react';
 import { useData } from '../../context/DataContext';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { useToast } from '../../context/ToastContext';
-import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { 
     Search, 
     Phone, 
     Mail, 
     Home, 
-    Trash2, 
     Plus, 
     X, 
     Save, 
@@ -19,15 +17,24 @@ import {
     AlertCircle,
     Calendar,
     FileText,
-    ExternalLink,
     Edit2
 } from 'lucide-react';
-import type { Owner, Fee, Incident } from '../../types';
+import type { Owner } from '../../types';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import clsx from 'clsx';
 
-const InputField = ({ label, name, type = "text", required = false, value, onChange, error, disabled = false }: any) => (
+interface InputFieldProps {
+    label: string;
+    type?: string;
+    required?: boolean;
+    value?: string | number;
+    onChange?: (e: ChangeEvent<HTMLInputElement>) => void;
+    error?: string;
+    disabled?: boolean;
+}
+
+const InputField = ({ label, type = "text", required = false, value, onChange, error, disabled = false }: InputFieldProps) => (
     <div className="flex flex-col">
         <label className="text-sm font-medium text-slate-700 mb-1">
             {label} {required && <span className="text-red-500">*</span>}
@@ -48,7 +55,7 @@ const InputField = ({ label, name, type = "text", required = false, value, onCha
 );
 
 const OwnerList = () => {
-    const { owners, fees, incidents, addOwner, updateOwner, loading, error } = useData();
+    const { owners, fees, incidents, addOwner, updateOwner } = useData();
     const { addToast } = useToast();
     
     // UI State
@@ -113,31 +120,31 @@ const OwnerList = () => {
         if (!validateForm()) return;
         
         try {
-            const dbData = {
-                nombre: formData.nombre,
-                email: formData.email,
-                password: formData.password || '1234',
+            const ownerData: Omit<Owner, 'id'> = {
+                nombre: formData.nombre || '',
+                apellidos: formData.apellidos || '',
+                email: formData.email || '',
                 rol: formData.rol || 'propietario',
-                telefono: formData.telefono,
-                dni: formData.dni,
-                piso: formData.piso,
-                puerta: formData.puerta,
-                coeficiente: formData.coeficiente || 0.05,
-                fecha_alta: formData.fecha_alta || new Date().toISOString().split('T')[0],
+                telefono: formData.telefono || '',
+                dni: formData.dni || '',
+                piso: formData.piso || '',
+                puerta: formData.puerta || '',
+                coeficiente: formData.coeficiente ?? 0.05,
+                activo: formData.activo ?? true,
+                fechaAlta: formData.fechaAlta || new Date().toISOString().split('T')[0],
                 notas: internalNotes || formData.notas,
-                comunidad_id: 1,
-                communities: [1]
+                comunidad_id: formData.comunidad_id ?? 1,
             };
 
             if (isEditMode && selectedOwner) {
                 console.log('=== ACTUALIZANDO PROPIETARIO ===');
                 console.log('ID:', selectedOwner.id);
-                console.log('Datos:', dbData);
-                await updateOwner(selectedOwner.id, dbData);
+                console.log('Datos:', ownerData);
+                await updateOwner(selectedOwner.id, ownerData);
                 addToast('Datos actualizados correctamente', 'success');
                 setIsEditMode(false);
             } else {
-                await addOwner(dbData as Omit<Owner, 'id'>);
+                await addOwner(ownerData);
                 addToast('Propietario añadido correctamente', 'success');
                 setIsAddModalOpen(false);
             }
@@ -395,47 +402,47 @@ const OwnerList = () => {
                                                 label="Nombre Completo" 
                                                 value={formData.nombre} 
                                                 disabled={!isEditMode}
-                                                onChange={(e: any) => setFormData({...formData, nombre: e.target.value})}
+                                                onChange={(e) => setFormData({...formData, nombre: e.target.value})}
                                             />
                                             <InputField 
                                                 label="DNI / NIE" 
                                                 value={formData.dni} 
                                                 disabled={!isEditMode}
-                                                onChange={(e: any) => setFormData({...formData, dni: e.target.value})}
+                                                onChange={(e) => setFormData({...formData, dni: e.target.value})}
                                             />
                                             <InputField 
                                                 label="Email Principal" 
                                                 type="email" 
                                                 value={formData.email} 
                                                 disabled={!isEditMode}
-                                                onChange={(e: any) => setFormData({...formData, email: e.target.value})}
+                                                onChange={(e) => setFormData({...formData, email: e.target.value})}
                                             />
                                             <InputField 
                                                 label="Teléfono" 
                                                 type="tel" 
                                                 value={formData.telefono} 
                                                 disabled={!isEditMode}
-                                                onChange={(e: any) => setFormData({...formData, telefono: e.target.value})}
+                                                onChange={(e) => setFormData({...formData, telefono: e.target.value})}
                                             />
                                             <InputField 
                                                 label="Piso" 
                                                 value={formData.piso} 
                                                 disabled={!isEditMode}
-                                                onChange={(e: any) => setFormData({...formData, piso: e.target.value})}
+                                                onChange={(e) => setFormData({...formData, piso: e.target.value})}
                                             />
                                              <InputField 
                                                 label="Puerta" 
                                                 value={formData.puerta} 
                                                 disabled={!isEditMode}
-                                                onChange={(e: any) => setFormData({...formData, puerta: e.target.value})}
+                                                onChange={(e) => setFormData({...formData, puerta: e.target.value})}
                                             />
                                             <div className="flex flex-col">
                                                 <label className="text-sm font-medium text-slate-700 mb-1">Coeficiente Participación</label>
                                                 <input 
                                                     type="number" step="0.0001"
                                                     disabled={!isEditMode}
-                                                    value={formData.coeficiente || ''}
-                                                    onChange={(e: any) => setFormData({...formData, coeficiente: e.target.value === '' ? '' as any : Number(e.target.value)})}
+                                                    value={formData.coeficiente ?? ''}
+                                                    onChange={(e) => setFormData({...formData, coeficiente: e.target.value === '' ? undefined : Number(e.target.value)})}
                                                     className="px-4 py-2 rounded-lg border border-slate-300 outline-none"
                                                 />
                                             </div>
@@ -504,7 +511,7 @@ const OwnerList = () => {
                                                     <div key={incident.id} className="p-5 bg-white border border-slate-100 rounded-2xl shadow-sm hover:shadow-md transition-shadow">
                                                         <div className="flex justify-between items-start mb-3">
                                                             <div className="flex items-center gap-2">
-                                                                <Badge variant={incident.prioridad === 'urgente' ? 'danger' : incident.prioridad === 'alta' ? 'warning' : 'primary'}>
+                                                                <Badge variant={incident.prioridad === 'urgente' ? 'danger' : incident.prioridad === 'alta' ? 'warning' : 'info'}>
                                                                     {incident.prioridad}
                                                                 </Badge>
                                                                 <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{incident.numero_ticket}</span>
@@ -570,12 +577,12 @@ const OwnerList = () => {
                         </div>
                         <div className="p-8 space-y-6">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <InputField label="Nombre Completo" required value={formData.nombre} onChange={(e: any) => setFormData({...formData, nombre: e.target.value})} error={errors.nombre} />
-                                <InputField label="Email" required type="email" value={formData.email} onChange={(e: any) => setFormData({...formData, email: e.target.value})} error={errors.email} />
-                                <InputField label="Teléfono" type="tel" value={formData.telefono} onChange={(e: any) => setFormData({...formData, telefono: e.target.value})} />
+                                <InputField label="Nombre Completo" required value={formData.nombre} onChange={(e) => setFormData({...formData, nombre: e.target.value})} error={errors.nombre} />
+                                <InputField label="Email" required type="email" value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} error={errors.email} />
+                                <InputField label="Teléfono" type="tel" value={formData.telefono} onChange={(e) => setFormData({...formData, telefono: e.target.value})} />
                                 <div className="grid grid-cols-2 gap-4">
-                                    <InputField label="Piso" value={formData.piso} onChange={(e: any) => setFormData({...formData, piso: e.target.value})} />
-                                    <InputField label="Puerta" value={formData.puerta} onChange={(e: any) => setFormData({...formData, puerta: e.target.value})} />
+                                    <InputField label="Piso" value={formData.piso} onChange={(e) => setFormData({...formData, piso: e.target.value})} />
+                                    <InputField label="Puerta" value={formData.puerta} onChange={(e) => setFormData({...formData, puerta: e.target.value})} />
                                 </div>
                             </div>
                             <div className="flex items-center gap-3 p-4 bg-blue-50 rounded-2xl border border-blue-100">

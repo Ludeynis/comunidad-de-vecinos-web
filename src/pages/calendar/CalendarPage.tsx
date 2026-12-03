@@ -1,23 +1,32 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useData } from '../../context/DataContext';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
-import { ChevronLeft, ChevronRight, MapPin, Clock, Plus, X, Save } from 'lucide-react';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, isToday, addMonths, subMonths } from 'date-fns';
+import { ChevronLeft, ChevronRight, Clock, Plus, X, Save } from 'lucide-react';
+import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isToday, addMonths, subMonths } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useToast } from '../../context/ToastContext';
+import type { Event } from '../../types';
+
+interface EventFormState {
+    titulo: string;
+    descripcion: string;
+    fecha: string;
+    hora: string;
+    tipo: Event['tipo'];
+}
 
 const CalendarPage = () => {
     const { events, addEvent, currentUser } = useData();
     const { addToast } = useToast();
     const [currentDate, setCurrentDate] = useState(new Date());
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-    const [formData, setFormData] = useState({
+    const [formData, setFormData] = useState<EventFormState>({
         titulo: '',
         descripcion: '',
         fecha: format(new Date(), 'yyyy-MM-dd'),
         hora: '09:00',
-        tipo: 'general'
+        tipo: 'otro'
     });
 
     const monthStart = startOfMonth(currentDate);
@@ -48,7 +57,7 @@ const CalendarPage = () => {
                 descripcion: '',
                 fecha: format(new Date(), 'yyyy-MM-dd'),
                 hora: '09:00',
-                tipo: 'general'
+                tipo: 'otro'
             });
         } catch (err) {
             addToast('Error al añadir el evento', 'error');
@@ -148,9 +157,9 @@ const CalendarPage = () => {
                                         <div className="flex-1 min-w-0">
                                             <h4 className="font-bold text-slate-800 text-sm truncate">{evt.titulo}</h4>
                                             <p className="text-[10px] text-slate-400 mt-1 flex items-center font-bold uppercase">
-                                                <Clock className="w-3 h-3 mr-1" /> {evt.hora || format(new Date(evt.fecha), 'HH:mm')}
+                                                <Clock className="w-3 h-3 mr-1" /> {(evt as Event & { hora?: string }).hora || format(new Date(evt.fecha), 'HH:mm')}
                                             </p>
-                                            <Badge variant={evt.tipo === 'reunion' ? 'secondary' : evt.tipo === 'mantenimiento' ? 'warning' : 'primary'} className="mt-2 text-[8px] font-black tracking-widest">
+                                            <Badge variant={evt.tipo === 'reunion' ? 'default' : evt.tipo === 'mantenimiento' ? 'warning' : 'info'} className="mt-2 text-[8px] font-black tracking-widest">
                                                 {evt.tipo.toUpperCase()}
                                             </Badge>
                                         </div>
@@ -217,10 +226,10 @@ const CalendarPage = () => {
                                 <label className="text-sm font-bold text-slate-700 mb-1 tracking-tight">TIPO DE EVENTO</label>
                                 <select 
                                     value={formData.tipo}
-                                    onChange={e => setFormData({...formData, tipo: e.target.value})}
+                                    onChange={e => setFormData({...formData, tipo: e.target.value as Event['tipo']})}
                                     className="px-4 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-primary/20 outline-none bg-white"
                                 >
-                                    <option value="general">General</option>
+                                    <option value="otro">General</option>
                                     <option value="reunion">Reunión de Vecinos</option>
                                     <option value="mantenimiento">Mantenimiento</option>
                                 </select>

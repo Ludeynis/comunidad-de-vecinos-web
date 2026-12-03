@@ -5,7 +5,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Plus, Clock, Edit2, X, ChevronRight, Save } from 'lucide-react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Incident } from '../../types/index';
 import { IncidentStatus, IncidentPriority, IncidentCategory } from '../../types/index';
 import { useToast } from '../../context/ToastContext';
@@ -14,6 +14,7 @@ import { supabase } from '../../lib/supabase';
 
 const IncidentList = () => {
     const { incidents, currentUser, updateIncident, loading } = useData();
+    const navigate = useNavigate();
     const { addToast } = useToast();
     const { addNotification } = useNotifications();
     const [filter, setFilter] = useState('todos');
@@ -74,8 +75,8 @@ const IncidentList = () => {
 
     const canEdit = () => {
         if (!currentUser) return false;
-        const userRole = currentUser.rol || currentUser.role;
-        return userRole === 'admin';
+        const userRole = (currentUser.rol || currentUser.role || '').toLowerCase();
+        return userRole === 'admin' || userRole === 'presidente';
     };
 
     const handleEditClick = (incident: Incident) => {
@@ -95,7 +96,6 @@ const IncidentList = () => {
             const updatedIncident = await updateIncident(editFormData.id, editFormData);
 
             // Notify user about update
-            const nuevoEstado = editFormData.estado;
             const targetUserId = editFormData.creado_por_id || editFormData.propietarioId;
 
             if (targetUserId) {
@@ -376,8 +376,7 @@ const IncidentList = () => {
                         <Card
                             key={incident.id}
                             onClick={() => {
-                                setSelectedIncident(incident);
-                                setIsDetailModalOpen(true);
+                                navigate(`/incidencias/${incident.id}`);
                             }}
                             className="hover:border-blue-200 transition-colors cursor-pointer group"
                         >

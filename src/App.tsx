@@ -6,6 +6,7 @@ import Dashboard from './pages/Dashboard';
 import { useAuth } from './context/AuthContext';
 import IncidentList from './pages/incidents/IncidentList';
 import IncidentForm from './pages/incidents/IncidentForm';
+import IncidentDetail from './pages/incidents/IncidentDetail';
 import ProviderList from './pages/providers/ProviderList';
 import MaintenanceList from './pages/maintenance/MaintenanceList';
 import ContractList from './pages/contracts/ContractList';
@@ -49,6 +50,7 @@ function App() {
         {/* Incidents & Maintenance */}
         <Route path="incidencias" element={<IncidentList />} />
         <Route path="incidencias/nueva" element={<IncidentForm />} />
+        <Route path="incidencias/:id" element={<IncidentDetail />} />
         <Route path="proveedores" element={<ProviderList />} />
         <Route path="mantenimiento" element={<MaintenanceList />} />
         <Route path="contratos" element={<ContractList />} />
@@ -77,6 +79,7 @@ function App() {
 
         {/* Compatibility Aliases for legacy notification links */}
         <Route path="incidents" element={<IncidentList />} />
+        <Route path="incidents/:id" element={<IncidentDetail />} />
         <Route path="fees" element={<FeesPage />} />
         <Route path="documents" element={<DocumentsPage />} />
         <Route path="comunicacion" element={<BoardPage />} />

@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useData } from '../../context/DataContext';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
-import { Plus, Building2, MapPin, Users, Settings, Trash2, Edit2, Globe, Shield, X, AlertTriangle } from 'lucide-react';
+import { Plus, Building2, MapPin, Users, Settings, Trash2, Edit2, Globe, X, AlertTriangle } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
@@ -10,14 +10,14 @@ import api from '../../services/api';
 const CommunitiesPage = () => {
     const { communities, loading } = useData();
     const { addToast } = useToast();
-    
+
     // State
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isEditMode, setIsEditMode] = useState(false);
     const [selectedCommunity, setSelectedCommunity] = useState<any>(null);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
     const [isSaving, setIsSaving] = useState(false);
-    
+
     const navigate = useNavigate();
 
     // Form data
@@ -104,7 +104,7 @@ const CommunitiesPage = () => {
                     <h1 className="text-2xl font-black text-slate-800 tracking-tight">Gestión de Comunidades</h1>
                     <p className="text-slate-500 font-medium font-inter">Administra múltiples comunidades desde un solo lugar</p>
                 </div>
-                <button 
+                <button
                     onClick={handleOpenAdd}
                     className="bg-primary text-white px-5 py-2.5 rounded-xl hover:bg-blue-600 transition-all shadow-lg shadow-blue-500/20 flex items-center font-bold"
                 >
@@ -117,13 +117,13 @@ const CommunitiesPage = () => {
                     <Card key={comm.id} className="p-0 overflow-hidden group hover:shadow-2xl hover:shadow-slate-200/50 transition-all duration-300 border-none shadow-xl shadow-slate-200/40 transform hover:-translate-y-1">
                         <div className="h-32 bg-gradient-to-br from-blue-600 to-indigo-700 relative overflow-hidden">
                             <div className="absolute top-4 right-4 flex gap-2">
-                                <button 
+                                <button
                                     onClick={() => setShowDeleteConfirm(comm.id)}
                                     className="p-1.5 bg-white/20 hover:bg-rose-500/80 text-white backdrop-blur-md rounded-lg transition-colors"
                                 >
                                     <Trash2 className="w-4 h-4" />
                                 </button>
-                                <Badge variant="secondary" className="bg-white/20 text-white backdrop-blur-md border-transparent font-black tracking-widest text-[9px] uppercase">ACTIVA</Badge>
+                                <Badge variant="default" className="bg-white/20 text-white backdrop-blur-md border-transparent font-black tracking-widest text-[9px] uppercase">ACTIVA</Badge>
                             </div>
                             <Building2 className="absolute -bottom-8 -right-8 w-40 h-40 text-white/10 rotate-12" />
                         </div>
@@ -148,13 +148,13 @@ const CommunitiesPage = () => {
                                     </div>
                                 </div>
                                 <div className="flex gap-2 pt-4 border-t border-slate-50">
-                                    <button 
+                                    <button
                                         onClick={() => handleOpenEdit(comm)}
                                         className="flex-1 flex items-center justify-center gap-2 py-2 bg-slate-50 text-slate-600 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors"
                                     >
                                         <Edit2 className="w-3.5 h-3.5" /> EDITAR
                                     </button>
-                                    <button 
+                                    <button
                                         onClick={() => handleGestionar(comm.id)}
                                         className="flex-1 flex items-center justify-center gap-2 py-2 bg-primary/10 text-primary rounded-lg text-xs font-bold hover:bg-primary/20 transition-colors"
                                     >
@@ -199,7 +199,7 @@ const CommunitiesPage = () => {
                                     required
                                     type="text"
                                     value={formData.nombre}
-                                    onChange={(e) => setFormData({...formData, nombre: e.target.value})}
+                                    onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
                                     className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
                                     placeholder="Ej. Residencial Las Palmeras"
                                 />
@@ -210,7 +210,7 @@ const CommunitiesPage = () => {
                                     <input
                                         type="text"
                                         value={formData.ciudad}
-                                        onChange={(e) => setFormData({...formData, ciudad: e.target.value})}
+                                        onChange={(e) => setFormData({ ...formData, ciudad: e.target.value })}
                                         className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
                                         placeholder="Valencia"
                                     />
@@ -221,7 +221,7 @@ const CommunitiesPage = () => {
                                         type="number"
                                         min="0"
                                         value={formData.vecinos || ''}
-                                        onChange={(e) => setFormData({...formData, vecinos: e.target.value === '' ? '' as any : Number(e.target.value)})}
+                                        onChange={(e) => setFormData({ ...formData, vecinos: e.target.value === '' ? '' as any : Number(e.target.value) })}
                                         className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
                                         placeholder="0"
                                     />
@@ -231,7 +231,7 @@ const CommunitiesPage = () => {
                                 <label className="block text-sm font-bold text-slate-700 mb-1">Dirección Completa</label>
                                 <textarea
                                     value={formData.direccion}
-                                    onChange={(e) => setFormData({...formData, direccion: e.target.value})}
+                                    onChange={(e) => setFormData({ ...formData, direccion: e.target.value })}
                                     className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none resize-none"
                                     placeholder="Av. del Mar 123"
                                     rows={2}
@@ -270,13 +270,13 @@ const CommunitiesPage = () => {
                             ¿Estás seguro de que deseas eliminar esta comunidad? Esta acción no se puede deshacer y borrará todos los datos asociados.
                         </p>
                         <div className="flex gap-3">
-                            <button 
+                            <button
                                 onClick={() => setShowDeleteConfirm(null)}
                                 className="flex-1 py-3 text-slate-600 font-bold bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors"
                             >
                                 Cancelar
                             </button>
-                            <button 
+                            <button
                                 onClick={() => handleDelete(showDeleteConfirm)}
                                 className="flex-1 py-3 bg-rose-500 text-white rounded-xl font-bold border border-rose-600 shadow-md shadow-rose-500/20 hover:bg-rose-600 transition-colors"
                             >

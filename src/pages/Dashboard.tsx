@@ -1,18 +1,44 @@
-import React, { useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { useState, type ComponentType } from 'react';
+import { NavLink, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { useData } from '../context/DataContext';
 import { Card } from '../components/ui/Card';
 import {
     Wallet, AlertTriangle, CheckCircle2, TrendingUp, Users, Calendar, 
-    ArrowUpRight, Home, Bell, MessageSquare, Clock, ShieldCheck, Plus, X, Phone, Mail, FileText
+    ArrowUpRight, Home, Bell, MessageSquare, Clock, ShieldCheck, Plus, X, Phone, Mail, FileText, ChevronRight
 } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, Legend } from 'recharts';
+import { Tooltip, ResponsiveContainer, Cell, PieChart, Pie, Legend } from 'recharts';
 import { format, isAfter, subMonths } from 'date-fns';
 import { es } from 'date-fns/locale';
+import type { Announcement, Document as CommunityDocument, Fee, Incident, Owner, User } from '../types';
 
 // --- Reusable Components ---
 
-const StatCard = ({ title, value, icon: Icon, trend, color = "blue", subtext, onClick }: any) => {
+interface StatCardProps {
+    title: string;
+    value: string | number;
+    icon: ComponentType<{ className?: string }>;
+    trend?: string;
+    color?: string;
+    subtext?: string;
+    onClick?: () => void;
+}
+
+interface DashboardData {
+    currentUser: (User & Partial<Owner> & { fecha_alta?: string }) | null;
+    incidents: Incident[];
+    fees: Fee[];
+    announcements: Announcement[];
+    owners: Owner[];
+    documents: CommunityDocument[];
+}
+
+interface OwnerDebt {
+    name: string;
+    debt: number;
+    id: number;
+}
+
+const StatCard = ({ title, value, icon: Icon, trend, color = "blue", subtext, onClick }: StatCardProps) => {
     const colorClasses: Record<string, string> = {
         blue: "bg-blue-50 text-blue-600",
         red: "bg-red-50 text-red-600",
@@ -61,53 +87,53 @@ const EmptyState = ({ message }: { message: string }) => (
 );
 
 // --- Admin Dashboard View ---
-const AdminDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
-    const { incidents, fees, owners, expenses, announcements, documents } = data;
+const AdminDashboard = ({ data, navigate }: { data: DashboardData; navigate: NavigateFunction }) => {
+    const { incidents, fees, owners, documents } = data;
 
     // 1. KPI Calculations
-    const activeOwners = owners.filter((o: any) => o.activo !== false).length;
+    const activeOwners = owners.filter((o: Owner) => o.activo !== false).length;
     
     // Open incidents (not resolved or closed)
-    const openIncidentsList = incidents.filter((i: any) => i.estado !== 'resuelta' && i.estado !== 'cerrada');
-    const urgentIncidentsCount = openIncidentsList.filter((i: any) => i.prioridad === 'urgente').length;
+    const openIncidentsList = incidents.filter((i: Incident) => i.estado !== 'resuelta' && i.estado !== 'cerrada');
+    const urgentIncidentsCount = openIncidentsList.filter((i: Incident) => i.prioridad === 'urgente').length;
 
     // Financial Metrics for current month
     const currentMonth = new Date().getMonth();
     const currentYear = new Date().getFullYear();
-    const monthFees = fees.filter((f: any) => {
-        const d = new Date(f.fechaEmision || f.fecha_emision);
+    const monthFees = fees.filter((f: Fee & { fecha_emision?: string }) => {
+        const d = new Date(f.fechaEmision || f.fecha_emision || '');
         return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
     });
     
-    const totalExpected = monthFees.reduce((acc: number, f: any) => acc + (f.importe || 0), 0);
+    const totalExpected = monthFees.reduce((acc: number, f: Fee) => acc + (f.importe || 0), 0);
     const totalCollected = monthFees
-        .filter((f: any) => f.estado === 'pagada')
-        .reduce((acc: number, f: any) => acc + (f.importe || 0), 0);
+        .filter((f: Fee) => f.estado === 'pagada')
+        .reduce((acc: number, f: Fee) => acc + (f.importe || 0), 0);
     const collectionPercentage = totalExpected > 0 ? Math.round((totalCollected / totalExpected) * 100) : 0;
 
     // Delinquents (Owners with overdue fees)
-    const delinquentList = owners.filter((o: any) => {
+    const delinquentList = owners.filter((o: Owner) => {
         const oId = o.id;
-        return fees.some((f: any) => 
+        return fees.some((f: Fee & { propietario_id?: number }) => 
             (f.propietarioId === oId || f.propietario_id === oId) && 
-            (f.estado === 'vencida' || (f.estado === 'pendiente' && isAfter(new Date(), new Date(f.fechaVencimiento || f.fecha_vencimiento))))
+            (f.estado === 'vencida' || (f.estado === 'pendiente' && isAfter(new Date(), new Date(f.fechaVencimiento || f.fecha_vencimiento || ''))))
         );
     });
 
     // 2. Alert Calculations
     const alerts = [
-        ...openIncidentsList.filter((i: any) => i.prioridad === 'urgente').map((i: any) => ({
+        ...openIncidentsList.filter((i: Incident) => i.prioridad === 'urgente').map((i: Incident) => ({
             id: `inc-${i.id}`,
             type: 'danger',
             title: 'Incidencia Urgente',
             message: i.titulo,
-            link: '/incidencias'
+            link: `/incidencias/${i.id}`
         })),
-        ...fees.filter((f: any) => {
-            const dueDate = new Date(f.fechaVencimiento || f.fecha_vencimiento);
+        ...fees.filter((f: Fee) => {
+            const dueDate = new Date(f.fechaVencimiento || f.fecha_vencimiento || '');
             const thirtyDaysAgo = subMonths(new Date(), 1);
             return f.estado === 'vencida' && !isAfter(dueDate, thirtyDaysAgo);
-        }).map((f: any) => ({
+        }).map((f: Fee) => ({
             id: `fee-${f.id}`,
             type: 'warning',
             title: 'Cuota Vencida > 30 días',
@@ -118,48 +144,48 @@ const AdminDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
 
     // 3. Incident Summary Data (Donut Chart)
     const incidentStats = [
-        { name: 'Nueva', value: incidents.filter((i: any) => i.estado === 'nueva').length, color: '#ef4444' },
-        { name: 'En Proceso', value: incidents.filter((i: any) => i.estado === 'en_proceso' || i.estado === 'en proceso').length, color: '#f59e0b' },
-        { name: 'Resuelta', value: incidents.filter((i: any) => i.estado === 'resuelta').length, color: '#10b981' },
-        { name: 'Cerrada', value: incidents.filter((i: any) => i.estado === 'cerrada').length, color: '#64748b' },
+        { name: 'Nueva', value: incidents.filter((i: Incident) => i.estado === 'nueva').length, color: '#ef4444' },
+        { name: 'En Proceso', value: incidents.filter((i: Incident) => i.estado === 'en_proceso' || (i.estado as string) === 'en proceso').length, color: '#f59e0b' },
+        { name: 'Resuelta', value: incidents.filter((i: Incident) => i.estado === 'resuelta').length, color: '#10b981' },
+        { name: 'Cerrada', value: incidents.filter((i: Incident) => i.estado === 'cerrada').length, color: '#64748b' },
     ];
 
     // 4. Financial - Top Debtors
-    const ownerDebts = owners.map((o: any) => {
+    const ownerDebts: OwnerDebt[] = owners.map((o: Owner) => {
         const oId = o.id;
         const totalDebt = fees
-            .filter((f: any) => (f.propietarioId === oId || f.propietario_id === oId) && (f.estado === 'vencida' || f.estado === 'pendiente'))
-            .reduce((acc: number, f: any) => acc + (f.importe || 0), 0);
+            .filter((f: Fee & { propietario_id?: number }) => (f.propietarioId === oId || f.propietario_id === oId) && (f.estado === 'vencida' || f.estado === 'pendiente'))
+            .reduce((acc: number, f: Fee) => acc + (f.importe || 0), 0);
         return { name: o.nombre || `${o.nombre} ${o.apellidos}`, debt: totalDebt, id: o.id };
-    }).sort((a: any, b: any) => b.debt - a.debt).filter((o: any) => o.debt > 0).slice(0, 3);
+    }).sort((a: OwnerDebt, b: OwnerDebt) => b.debt - a.debt).filter((o: OwnerDebt) => o.debt > 0).slice(0, 3);
 
     // 5. Recent Activity Feed
     const activityFeed = [
-        ...incidents.map((i: any) => ({
+        ...incidents.map((i: Incident) => ({
             id: `act-inc-${i.id}`,
             type: 'incidencia',
             title: 'Nueva incidencia reportada',
             content: i.titulo,
             user: i.creado_por_nombre || 'Usuario',
-            date: new Date(i.fechaCreacion || i.fecha_creacion)
+            date: new Date(i.fechaCreacion || i.fecha_creacion || '')
         })),
-        ...fees.filter((f: any) => f.estado === 'pagada' && f.fechaPago).map((f: any) => ({
+        ...fees.filter((f: Fee) => f.estado === 'pagada' && f.fechaPago).map((f: Fee) => ({
             id: `act-pay-${f.id}`,
             type: 'pago',
             title: 'Cuota pagada',
             content: `${f.importe}€ - ${f.concepto || 'Cuota mensual'}`,
             user: f.propietario_nombre || 'Propietario',
-            date: new Date(f.fechaPago || f.fecha_pago)
+            date: new Date(f.fechaPago || f.fecha_pago || '')
         })),
-        ...documents.map((d: any) => ({
+        ...documents.map((d: CommunityDocument & { fecha_subida?: string }) => ({
             id: `act-doc-${d.id}`,
             type: 'documento',
             title: 'Nuevo documento subido',
             content: d.nombre,
             user: 'Administración',
-            date: new Date(d.fecha || d.fecha_subida)
+            date: new Date(d.fecha || d.fecha_subida || '')
         }))
-    ].sort((a: any, b: any) => b.date.getTime() - a.date.getTime()).slice(0, 5);
+    ].sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, 5);
 
     return (
         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -262,24 +288,31 @@ const AdminDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
                                 <NavLink to="/incidencias" className="text-xs font-bold text-blue-600 hover:underline">Ver todas</NavLink>
                             </div>
                             <div className="divide-y divide-slate-50">
-                                {incidents.slice(0, 5).map((incidencia: any) => (
-                                    <div key={incidencia.id} className="p-4 hover:bg-slate-50 transition-colors flex items-center justify-between">
+                                {incidents.slice(0, 5).map((incidencia: Incident) => (
+                                    <div 
+                                        key={incidencia.id} 
+                                        onClick={() => navigate(`/incidencias/${incidencia.id}`)}
+                                        className="p-4 hover:bg-blue-50/30 transition-colors flex items-center justify-between cursor-pointer group"
+                                    >
                                         <div className="flex items-center flex-1 min-w-0">
                                             <div className={`w-2 h-10 rounded-full mr-4 ${
                                                 incidencia.prioridad === 'urgente' ? 'bg-rose-500' : 'bg-blue-400'
                                             }`} />
                                             <div className="min-w-0">
-                                                <p className="text-sm font-bold text-slate-700">{incidencia.titulo}</p>
+                                                <p className="text-sm font-bold text-slate-700 group-hover:text-blue-600 transition-colors">{incidencia.titulo}</p>
                                                 <p className="text-[10px] text-slate-400 uppercase mt-0.5">{incidencia.creado_por_nombre}</p>
                                             </div>
                                         </div>
-                                        <div className="flex flex-col items-end gap-1 ml-4">
-                                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                                incidencia.estado === 'resuelta' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
-                                            }`}>
-                                                {incidencia.estado.replace('_', ' ')}
-                                            </span>
-                                            <span className="text-[10px] text-slate-400">{format(new Date(incidencia.fechaCreacion || incidencia.fecha_creacion), 'd MMM HH:mm')}</span>
+                                        <div className="flex items-center gap-3 ml-4">
+                                            <div className="flex flex-col items-end gap-1">
+                                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                                    incidencia.estado === 'resuelta' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                                                }`}>
+                                                    {incidencia.estado.replace('_', ' ')}
+                                                </span>
+                                                <span className="text-[10px] text-slate-400">{format(new Date(incidencia.fechaCreacion || incidencia.fecha_creacion || ''), 'd MMM HH:mm')}</span>
+                                            </div>
+                                            <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all flex-shrink-0" />
                                         </div>
                                     </div>
                                 ))}
@@ -315,7 +348,7 @@ const AdminDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
 
                         <Card className="border-none shadow-sm" title="Top Deudores">
                             <div className="p-2 space-y-3">
-                                {ownerDebts.length > 0 ? ownerDebts.map((debtor, index) => (
+                                {ownerDebts.length > 0 ? ownerDebts.map((debtor: OwnerDebt, index: number) => (
                                     <div key={debtor.id} className="flex items-center p-3 rounded-lg border border-slate-50 bg-slate-50/50">
                                         <div className="w-8 h-8 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center font-bold text-xs mr-4">
                                             #{index + 1}
@@ -364,7 +397,7 @@ const AdminDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
                     {/* SECCIÓN 5: Actividad Reciente */}
                     <Card className="border-none shadow-sm" title="Actividad Reciente">
                         <div className="space-y-6 pt-2 pb-6 px-1">
-                            {activityFeed.map((activity, idx) => (
+                            {activityFeed.map((activity) => (
                                 <div key={activity.id} className="relative pl-8 before:absolute before:left-[11px] before:top-8 before:bottom-[-20px] before:w-[2px] before:bg-slate-100 last:before:hidden">
                                     <div className={`absolute left-0 top-1 w-6 h-6 rounded-full flex items-center justify-center z-10 ${
                                         activity.type === 'incidencia' ? 'bg-rose-100 text-rose-600' : 
@@ -406,34 +439,38 @@ const AdminDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
 };
 
 // --- Presidente Dashboard View ---
-const PresidenteDashboard = ({ data }: { data: any }) => {
+const PresidenteDashboard = ({ data, navigate }: { data: DashboardData; navigate: NavigateFunction }) => {
     const { incidents, owners, announcements } = data;
 
-    const pendingReview = incidents.filter((i: any) => i.estado === 'nueva' || i.estado === 'en_proceso');
+    const pendingReview = incidents.filter((i: Incident) => i.estado === 'nueva' || i.estado === 'en_proceso');
     
     return (
         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <StatCard title="Incidencias Pendientes" value={pendingReview.length} icon={ShieldCheck} color="purple" subtext="Requieren atención" />
-                <StatCard title="Total Vecinos" value={owners.length} icon={Users} color="blue" subtext="En la comunidad" />
-                <StatCard title="Próxima Reunión" value="15 Jun" icon={Calendar} color="emerald" subtext="Junta Ordinaria" />
+                <StatCard title="Incidencias Pendientes" value={pendingReview.length} icon={ShieldCheck} color="purple" subtext="Requieren atención" onClick={() => navigate('/incidencias')} />
+                <StatCard title="Total Vecinos" value={owners.length} icon={Users} color="blue" subtext="En la comunidad" onClick={() => navigate('/propietarios')} />
+                <StatCard title="Próxima Reunión" value="15 Jun" icon={Calendar} color="emerald" subtext="Junta Ordinaria" onClick={() => navigate('/calendario')} />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                 <Card className="border-none shadow-sm" title="Incidencias Críticas">
                     <div className="space-y-4">
-                        {pendingReview.length > 0 ? pendingReview.slice(0, 4).map((incidencia: any) => (
-                            <div key={incidencia.id} className="flex items-center p-4 rounded-xl border border-slate-100 hover:border-blue-200 hover:bg-blue-50/30 transition-all cursor-pointer">
+                        {pendingReview.length > 0 ? pendingReview.slice(0, 4).map((incidencia: Incident) => (
+                            <div 
+                                key={incidencia.id} 
+                                onClick={() => navigate(`/incidencias/${incidencia.id}`)}
+                                className="flex items-center p-4 rounded-xl border border-slate-100 hover:border-blue-200 hover:bg-blue-50/40 transition-all cursor-pointer group"
+                            >
                                 <div className={`w-10 h-10 rounded-full flex items-center justify-center mr-4 ${
                                     incidencia.prioridad === 'urgente' ? 'bg-rose-100 text-rose-600' : 'bg-slate-100 text-slate-600'
                                 }`}>
                                     <AlertTriangle className="w-5 h-5" />
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                    <h4 className="font-bold text-slate-800 text-sm truncate">{incidencia.titulo}</h4>
+                                    <h4 className="font-bold text-slate-800 text-sm truncate group-hover:text-blue-600 transition-colors">{incidencia.titulo}</h4>
                                     <p className="text-xs text-slate-500 mt-1 truncate">{incidencia.descripcion}</p>
                                 </div>
-                                <ArrowUpRight className="w-4 h-4 text-slate-300 flex-shrink-0 ml-2" />
+                                <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all flex-shrink-0 ml-2" />
                             </div>
                         )) : <EmptyState message="No hay incidencias críticas pendientes" />}
                     </div>
@@ -443,13 +480,13 @@ const PresidenteDashboard = ({ data }: { data: any }) => {
                     <div className="space-y-6">
                         <SectionTitle title="Últimos Anuncios" subtitle="Comunicación oficial enviada" />
                         <div className="space-y-4">
-                            {announcements.slice(0, 3).map((ad: any) => (
+                            {announcements.slice(0, 3).map((ad: Announcement & { fecha_creacion?: string }) => (
                                 <div key={ad.id} className="p-4 rounded-lg bg-slate-50 border border-slate-100">
                                     <div className="flex justify-between items-center mb-2">
                                         <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
                                             ad.importancia === 'urgente' ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-700'
                                         }`}>{ad.importancia}</span>
-                                        <span className="text-[10px] text-slate-400 font-medium">{format(new Date(ad.fecha || ad.fecha_creacion), 'd MMM', { locale: es })}</span>
+                                        <span className="text-[10px] text-slate-400 font-medium">{format(new Date(ad.fecha || ad.fecha_creacion || ''), 'd MMM', { locale: es })}</span>
                                     </div>
                                     <h5 className="text-sm font-bold text-slate-800">{ad.titulo}</h5>
                                     <p className="text-xs text-slate-500 mt-1 line-clamp-2">{ad.contenido}</p>
@@ -464,20 +501,20 @@ const PresidenteDashboard = ({ data }: { data: any }) => {
 };
 
 // --- Propietario Dashboard View ---
-const OwnerDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
+const OwnerDashboard = ({ data, navigate }: { data: DashboardData; navigate: NavigateFunction }) => {
     const { currentUser, fees, incidents, announcements } = data;
     const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
-    const myFees = fees.filter((f: any) => f.propietario_id === currentUser?.id || f.propietarioId === currentUser?.id);
-    const myIncidents = incidents.filter((i: any) => i.creado_por_id === currentUser?.id || i.propietarioId === currentUser?.id);
+    const myFees = fees.filter((f: Fee & { propietario_id?: number }) => f.propietario_id === currentUser?.id || f.propietarioId === currentUser?.id);
+    const myIncidents = incidents.filter((i: Incident) => i.creado_por_id === currentUser?.id || i.propietarioId === currentUser?.id);
     
     const pendingAmount = myFees
-        .filter((f: any) => f.estado === 'pendiente' || f.estado === 'vencida')
-        .reduce((acc: number, f: any) => acc + (f.importe || 0), 0);
+        .filter((f: Fee) => f.estado === 'pendiente' || f.estado === 'vencida')
+        .reduce((acc: number, f: Fee) => acc + (f.importe || 0), 0);
 
     const totalPaidAmount = myFees
-        .filter((f: any) => f.estado === 'pagada')
-        .reduce((acc: number, f: any) => acc + (f.importe || 0), 0);
+        .filter((f: Fee) => f.estado === 'pagada')
+        .reduce((acc: number, f: Fee) => acc + (f.importe || 0), 0);
 
     const openIncidentsCount = myIncidents.filter((i: any) => i.estado !== 'resuelta' && i.estado !== 'cerrada').length;
     const resolvedIncidentsCount = myIncidents.filter((i: any) => i.estado === 'resuelta' || i.estado === 'cerrada').length;
@@ -549,7 +586,7 @@ const OwnerDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
                                 <p className="text-[10px] uppercase font-bold text-slate-400 mb-1">Fecha Alta</p>
                                 <p className="text-sm font-medium text-slate-800">
                                     {currentUser?.fecha_alta || currentUser?.fechaAlta 
-                                        ? format(new Date(currentUser.fecha_alta || currentUser.fechaAlta), 'dd/MM/yyyy') 
+                                        ? format(new Date((currentUser.fecha_alta || currentUser.fechaAlta) as string), 'dd/MM/yyyy') 
                                         : 'No especificada'}
                                 </p>
                             </div>
@@ -659,7 +696,7 @@ const OwnerDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
                             </div>
                         </div>
                         <div className="space-y-2">
-                            {myFees.slice(0, 3).map((f: any) => (
+                            {myFees.slice(0, 3).map((f: Fee) => (
                                 <div key={f.id} className="flex justify-between items-center p-2 rounded-lg bg-slate-50 text-sm">
                                     <span className="text-slate-600">{format(new Date(f.año, f.mes - 1), 'MMMM yyyy', { locale: es })}</span>
                                     <span className={`font-bold ${f.estado === 'pagada' ? 'text-emerald-600' : 'text-slate-800'}`}>
@@ -675,23 +712,23 @@ const OwnerDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                 <Card className="border-none shadow-sm" title="Mis Incidencias Activas">
                     <div className="space-y-4">
-                        {myIncidents.length > 0 ? myIncidents.slice(0, 3).map((inc: any) => (
+                        {myIncidents.length > 0 ? myIncidents.slice(0, 3).map((inc: Incident) => (
                             <div 
                                 key={inc.id} 
-                                onClick={() => navigate('/incidencias')}
-                                className="p-4 rounded-xl border border-slate-100 flex items-center cursor-pointer hover:bg-slate-50 transition-colors"
+                                onClick={() => navigate(`/incidencias/${inc.id}`)}
+                                className="p-4 rounded-xl border border-slate-100 flex items-center cursor-pointer hover:bg-blue-50/30 hover:border-blue-200 transition-all group"
                             >
-                                <div className="p-3 rounded-lg bg-slate-50 mr-4">
-                                    <MessageSquare className="w-5 h-5 text-slate-400" />
+                                <div className="p-3 rounded-lg bg-slate-50 mr-4 group-hover:bg-blue-50 transition-colors">
+                                    <MessageSquare className="w-5 h-5 text-slate-400 group-hover:text-blue-600 transition-colors" />
                                 </div>
                                 <div className="flex-1">
-                                    <h5 className="text-sm font-bold text-slate-800">{inc.titulo}</h5>
+                                    <h5 className="text-sm font-bold text-slate-800 group-hover:text-blue-600 transition-colors">{inc.titulo}</h5>
                                     <div className="flex items-center mt-1">
                                         <span className="text-[10px] bg-amber-100 text-amber-700 font-bold px-1.5 py-0.5 rounded uppercase">{inc.estado.replace('_', ' ')}</span>
-                                        <span className="text-[10px] text-slate-400 ml-3">{format(new Date(inc.fecha_creacion || inc.fechaCreacion), 'd MMM yyyy', { locale: es })}</span>
+                                        <span className="text-[10px] text-slate-400 ml-3">{format(new Date(inc.fecha_creacion || inc.fechaCreacion || ''), 'd MMM yyyy', { locale: es })}</span>
                                     </div>
                                 </div>
-                                <ArrowUpRight className="w-4 h-4 text-slate-300" />
+                                <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all flex-shrink-0" />
                             </div>
                         )) : <EmptyState message="No tienes incidencias abiertas ahora" />}
                     </div>
@@ -699,10 +736,10 @@ const OwnerDashboard = ({ data, navigate }: { data: any, navigate: any }) => {
 
                 <Card className="border-none shadow-sm" title="Tablón de Anuncios">
                     <div className="space-y-4">
-                        {announcements.slice(0, 3).map((ad: any) => (
+                        {announcements.slice(0, 3).map((ad: Announcement & { fecha_creacion?: string }) => (
                             <div key={ad.id} className="relative pl-6 before:absolute before:left-0 before:top-2 before:bottom-2 before:w-1 before:bg-blue-500 before:rounded-full">
                                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">
-                                    {format(new Date(ad.fecha || ad.fecha_creacion), 'd MMM yyyy', { locale: es })}
+                                    {format(new Date(ad.fecha || ad.fecha_creacion || ''), 'd MMM yyyy', { locale: es })}
                                 </p>
                                 <h5 className="text-sm font-bold text-slate-800">{ad.titulo}</h5>
                                 <p className="text-xs text-slate-500 line-clamp-2 mt-1">{ad.contenido}</p>
@@ -754,7 +791,7 @@ const Dashboard = () => {
             </header>
 
             {role === 'admin' && <AdminDashboard data={data} navigate={navigate} />}
-            {role === 'presidente' && <PresidenteDashboard data={data} />}
+            {role === 'presidente' && <PresidenteDashboard data={data} navigate={navigate} />}
             {role === 'propietario' && <OwnerDashboard data={data} navigate={navigate} />}
         </div>
     );

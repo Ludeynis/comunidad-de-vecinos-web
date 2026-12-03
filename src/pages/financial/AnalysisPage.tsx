@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useData } from '../../context/DataContext';
 import { Card } from '../../components/ui/Card';
 import { 
@@ -21,10 +21,7 @@ import {
     TrendingDown, 
     DollarSign, 
     AlertTriangle, 
-    PieChart as PieChartIcon,
-    Calendar,
-    ArrowUpRight,
-    ArrowDownRight
+    Calendar
 } from 'lucide-react';
 import clsx from 'clsx';
 import { format, subMonths, startOfMonth, endOfMonth, isWithinInterval } from 'date-fns';
@@ -221,7 +218,7 @@ const AnalysisPage = () => {
                                     paddingAngle={5}
                                     dataKey="value"
                                 >
-                                    {incidentData.map((entry, index) => (
+                                    {incidentData.map((_entry, index) => (
                                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                                     ))}
                                 </Pie>
@@ -290,7 +287,7 @@ const AnalysisPage = () => {
 };
 
 // Helper Badge component if it's not exported or exists elsewhere
-const Badge = ({ children, variant = 'default' }: any) => {
+const Badge = ({ children, variant = 'default' }: { children: ReactNode; variant?: 'default' | 'success' | 'danger' | 'warning' | 'primary' }) => {
     const variants = {
         default: 'bg-slate-100 text-slate-600',
         success: 'bg-emerald-100 text-emerald-700',

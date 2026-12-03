@@ -1,17 +1,16 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import type { User, Owner, Fee, Incident, Expense, Document, Announcement, Event, Property, BudgetLine, Provider, Maintenance, Contract } from '../types';
+import type { User, Owner, Fee, Incident, Expense, Document, Announcement, Event, Property, BudgetLine, Provider, Maintenance, Contract, Community } from '../types';
 import { BUDGET_LINES, PROPERTIES } from '../data/mockData';
 import { api } from '../services/api';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
-import { useNotifications } from './NotificationContext';
 
 interface DataContextType {
     currentUser: User | null;
     loading: boolean;
     error: string | null;
 
-    users: any[];
+    users: Owner[];
     owners: Owner[];
     properties: Property[];
     fees: Fee[];
@@ -31,7 +30,7 @@ interface DataContextType {
     addEvent: (event: Omit<Event, 'id' | 'creadoPor'>) => Promise<void>;
     deleteEvent: (id: number) => Promise<void>;
 
-    communities: any[];
+    communities: Community[];
 
     // Actions
     login: (email: string, role: string) => void;
@@ -39,7 +38,7 @@ interface DataContextType {
 
     addIncident: (incident: Omit<Incident, 'id' | 'fechaCreacion' | 'estado'>) => Promise<void>;
     updateIncidentStatus: (id: number, status: Incident['estado']) => Promise<void>;
-    updateIncident: (id: number, data: Partial<Incident>) => Promise<void>;
+    updateIncident: (id: number, data: Partial<Incident>) => Promise<Incident>;
     addAnnouncement: (announcement: Omit<Announcement, 'id' | 'fecha' | 'autorId'>) => Promise<void>;
 
     // Owner CRUD
@@ -88,7 +87,6 @@ const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const { user: currentUser, logout: authLogout, selectedCommunityId } = useAuth();
-    const { addNotification } = useNotifications();
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -104,7 +102,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const [maintenances, setMaintenances] = useState<Maintenance[]>([]);
     const [contracts, setContracts] = useState<Contract[]>([]);
     const [events, setEvents] = useState<Event[]>([]);
-    const [communities, setCommunities] = useState<any[]>([]);
+    const [communities, setCommunities] = useState<Community[]>([]);
 
     const [properties, setProperties] = useState<Property[]>(PROPERTIES);
     const [budgetLines, setBudgetLines] = useState<BudgetLine[]>(BUDGET_LINES);
@@ -215,7 +213,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } catch (err) { setError('Error updating incident status'); throw err; }
     };
 
-    const updateIncident = async (id: number, data: Partial<Incident>) => {
+    const updateIncident = async (id: number, data: Partial<Incident>): Promise<Incident> => {
         try {
             setLoading(true);
             const res = await api.incidents.update(id, data);
@@ -227,8 +225,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const addAnnouncement = async (newAd: any) => {
         try {
             setLoading(true);
-            await api.announcements.create({ ...newAd, autorId: currentUser?.id });
-            const { data: updated } = await api.announcements.getAll(selectedCommunityId || undefined);
+            const cid = selectedCommunityId || currentUser?.comunidad_id || (currentUser as any)?.comunidadId || 1;
+            await api.announcements.create({
+                ...newAd,
+                autorId: currentUser?.id,
+                comunidad_id: cid
+            });
+            const { data: updated } = await api.announcements.getAll(cid);
             if (updated) setAnnouncements(updated);
         } catch (err) { setError('Error creating announcement'); throw err; } finally { setLoading(false); }
     };
@@ -253,7 +256,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
             setLoading(true);
             await api.expenses.create(newExpense);
-            
+
             const mapExpenseFromSupabase = (e: any) => ({
                 ...e,
                 fechaPago: e.fecha_pago ?? e.fechaPago,
@@ -267,7 +270,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (selectedCommunityId) query = query.eq('comunidad_id', selectedCommunityId);
             const { data: gastosRefrescados } = await query.order('fecha', { ascending: false });
             if (gastosRefrescados) {
-              setExpenses(gastosRefrescados.map(mapExpenseFromSupabase));
+                setExpenses(gastosRefrescados.map(mapExpenseFromSupabase));
             }
         } catch (err) { setError('Error adding expense'); throw err; } finally { setLoading(false); }
     };
@@ -336,7 +339,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const addEvent = async (newEvent: any) => {
         try {
             setLoading(true);
-            await api.events.create({ ...newEvent, creadoPor: currentUser?.id, comunidadId: selectedCommunityId || currentUser?.communities?.[0]?.id || 1 });
+            await api.events.create({ ...newEvent, creadoPor: currentUser?.id, comunidadId: selectedCommunityId || currentUser?.communities?.[0] || 1 });
             const { data: updated } = await api.events.getAll(selectedCommunityId || undefined);
             if (updated) setEvents(updated);
         } catch (err) { setError('Error adding event'); throw err; } finally { setLoading(false); }

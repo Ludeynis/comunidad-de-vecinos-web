@@ -11,7 +11,8 @@ import type { Announcement } from '../../types';
 const BoardPage = () => {
     const { announcements, currentUser, addAnnouncement } = useData();
     const { addToast } = useToast();
-    const canPost = currentUser?.role === 'admin' || currentUser?.role === 'presidente';
+    const userRole = (currentUser?.role || (currentUser as any)?.rol || '').toLowerCase();
+    const canPost = userRole === 'admin' || userRole === 'presidente';
 
     console.log('=== BOARD PAGE ===');
     console.log('Anuncios:', announcements);
@@ -25,8 +26,12 @@ const BoardPage = () => {
         importancia: 'normal'
     });
 
+    const [isSubmitting, setIsSubmitting] = useState(false);
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (isSubmitting) return;
+        setIsSubmitting(true);
         try {
             await addAnnouncement({
                 ...formData,
@@ -36,7 +41,10 @@ const BoardPage = () => {
             setIsModalOpen(false);
             setFormData({ titulo: '', contenido: '', importancia: 'normal' });
         } catch (err) {
+            console.error('Error al publicar anuncio:', err);
             addToast("Error al publicar el anuncio", 'error');
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
@@ -169,8 +177,10 @@ const BoardPage = () => {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-6 py-2 bg-primary text-white font-medium rounded-lg hover:bg-blue-600 shadow-md shadow-blue-500/20"
+                                    disabled={isSubmitting}
+                                    className="px-6 py-2 bg-primary text-white font-medium rounded-lg hover:bg-blue-600 shadow-md shadow-blue-500/20 disabled:opacity-50 flex items-center"
                                 >
+                                    {isSubmitting && <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>}
                                     Publicar
                                 </button>
                             </div>
