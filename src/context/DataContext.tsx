@@ -81,6 +81,7 @@ interface DataContextType {
     settings: any;
     updateSettings: (settings: any) => void;
     clearError: () => void;
+    refreshData: () => Promise<void>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -140,6 +141,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const loadAllData = async () => {
         if (!currentUser) return;
+        if (currentUser.estado === 'pendiente' || currentUser.estado === 'rechazado') return;
         setLoading(true);
         console.log('=== CARGANDO DATOS ===');
         const cid = selectedCommunityId || undefined;
@@ -396,7 +398,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return (
         <DataContext.Provider value={{
-            currentUser, loading, error, users: owners, owners, properties, fees, addFee, addFees, deleteFee, deleteFeesByPeriod, toggleFeePaymentStatus, incidents, expenses, addExpense, documents, addDocument, deleteDocument, announcements, events, addEvent, deleteEvent, communities, login, logout, addIncident, updateIncidentStatus, updateIncident, addAnnouncement, addOwner, updateOwner, addProperty, updateProperty, deleteProperty, budgetLines, addBudgetLine, updateBudgetLine, providers, addProvider, updateProvider, deleteProvider, maintenances, addMaintenance, updateMaintenance, deleteMaintenance, contracts, addContract, updateContract, deleteContract, checkQuotasExist, settings, updateSettings, clearError, setFees
+            currentUser, loading, error, users: owners, owners, properties, fees, addFee, addFees, deleteFee, deleteFeesByPeriod, toggleFeePaymentStatus, incidents, expenses, addExpense, documents, addDocument, deleteDocument, announcements, events, addEvent, deleteEvent, communities, login, logout, addIncident, updateIncidentStatus, updateIncident, addAnnouncement, addOwner, updateOwner, addProperty, updateProperty, deleteProperty, budgetLines, addBudgetLine, updateBudgetLine, providers, addProvider, updateProvider, deleteProvider, maintenances, addMaintenance, updateMaintenance, deleteMaintenance, contracts, addContract, updateContract, deleteContract, checkQuotasExist, settings, updateSettings, clearError, setFees, refreshData: loadAllData
         }}>
             {children}
         </DataContext.Provider>

@@ -1,6 +1,8 @@
 import { Routes, Route } from 'react-router-dom';
 import MainLayout from './components/layout/MainLayout';
 import Login from './pages/Login';
+import ResetPasswordPage from './pages/ResetPasswordPage';
+import PendingApprovalPage from './pages/PendingApprovalPage';
 import CommunitySelector from './pages/CommunitySelector';
 import Dashboard from './pages/Dashboard';
 import { useAuth } from './context/AuthContext';
@@ -25,7 +27,7 @@ import CommunitiesPage from './pages/admin/CommunitiesPage';
 import SecurityPage from './pages/settings/SecurityPage';
 
 function App() {
-  const { isAuthenticated, selectedCommunityId, user, isLoading } = useAuth();
+  const { isAuthenticated, selectedCommunityId, user, isLoading, isPasswordRecovery } = useAuth();
 
   if (isLoading) {
     return (
@@ -35,14 +37,26 @@ function App() {
     );
   }
 
-  if (isAuthenticated && !selectedCommunityId && user?.communities && user.communities.length > 1) {
+  if (isPasswordRecovery) {
+    return <ResetPasswordPage />;
+  }
+
+  const isPendingOrRejected = user?.estado === 'pendiente' || user?.estado === 'rechazado';
+
+  if (isAuthenticated && !isPendingOrRejected && !selectedCommunityId && user?.communities && user.communities.length > 1) {
     return <CommunitySelector />;
   }
 
   return (
     <Routes>
-      <Route path="/login" element={<Login />} />
-      <Route path="/select-community" element={<CommunitySelector />} />
+      <Route path="/login" element={<Login initialMode="login" />} />
+      <Route path="/registro" element={<Login initialMode="register" />} />
+      <Route path="/recuperar-contrasena" element={<Login initialMode="forgot" />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route
+        path="/select-community"
+        element={isAuthenticated && isPendingOrRejected ? <PendingApprovalPage /> : <CommunitySelector />}
+      />
 
       <Route path="/" element={<MainLayout />}>
         <Route index element={<Dashboard />} />

@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import type { Profile, User, UserRole } from '../types';
 
 // Helper for generic Supabase responses
 const handleResponse = (res: any, mapper?: (data: any) => any) => {
@@ -73,39 +74,256 @@ const mapAnnouncement = (a: any) => ({
     comunidadId: a.comunidad_id ?? a.comunidadId
 });
 
-const mapUser = (u: any) => ({
+const mapUser = (u: any): User => ({
     ...u,
     rol: u.rol ?? u.role,
-    role: u.rol ?? u.role,
+    role: (u.rol ?? u.role ?? 'propietario') as UserRole,
     nombre: u.nombre ?? u.name,
     name: u.nombre ?? u.name,
     fechaAlta: u.fecha_alta ?? u.fechaAlta,
-    coeficiente: Number(u.coeficiente ?? 0.05)
+    coeficiente: Number(u.coeficiente ?? 0.05),
+    communities: Array.isArray(u.communities) && u.communities.length > 0
+        ? u.communities
+        : (u.comunidad_id ? [Number(u.comunidad_id)] : []),
+    roles: u.roles ?? (u.comunidad_id ? { [Number(u.comunidad_id)]: u.rol ?? u.role ?? 'propietario' } : {}),
+    avatar: u.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(u.nombre ?? u.name ?? 'Usuario')}&background=2563eb&color=fff`,
 });
 
+const mapProfileToUser = (profile: Profile, legacyUser?: any): User => {
+    const rol = (profile.rol || 'propietario') as UserRole;
+    const comunidadId = profile.comunidad_id ?? legacyUser?.comunidad_id ?? undefined;
+    const communities =
+        rol === 'admin' && Array.isArray(legacyUser?.communities) && legacyUser.communities.length > 0
+            ? legacyUser.communities
+            : (comunidadId ? [comunidadId] : []);
+
+    return {
+        id: profile.legacy_usuario_id ?? legacyUser?.id ?? 0,
+        authId: profile.id,
+        email: profile.email || legacyUser?.email || '',
+        name: profile.nombre,
+        nombre: profile.nombre,
+        role: rol,
+        rol,
+        estado: profile.estado,
+        comunidad_id: comunidadId,
+        vivienda_id: profile.vivienda_id,
+        viviendaId: profile.vivienda_id ?? undefined,
+        propietarioId: profile.legacy_usuario_id ?? legacyUser?.id ?? undefined,
+        piso: profile.viviendas?.piso ?? legacyUser?.piso,
+        puerta: profile.viviendas?.puerta ?? legacyUser?.puerta,
+        coeficiente: profile.viviendas?.coeficiente != null ? Number(profile.viviendas.coeficiente) : legacyUser?.coeficiente,
+        telefono: profile.telefono ?? legacyUser?.telefono,
+        dni: profile.dni ?? legacyUser?.dni,
+        fechaAlta: profile.created_at ? profile.created_at.split('T')[0] : legacyUser?.fecha_alta,
+        avatar: legacyUser?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.nombre)}&background=2563eb&color=fff`,
+        communities,
+        roles: comunidadId ? { [comunidadId]: rol } : {},
+    };
+};
+
+export const fetchAuthProfileUser = async (authUser: { id: string; email?: string; user_metadata?: Record<string, any> }): Promise<User> => {
+    const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('*, viviendas(*), comunidades(id, nombre)')
+        .eq('id', authUser.id)
+        .single();
+
+    if (profileError || !profile) {
+        throw profileError || new Error('No se encontró el perfil del usuario');
+    }
+
+    let legacyUser: any = null;
+    const lookupEmail = profile.email || authUser.email;
+    if (profile.legacy_usuario_id) {
+        const { data } = await supabase.from('usuarios').select('*').eq('id', profile.legacy_usuario_id).maybeSingle();
+        legacyUser = data;
+    } else if (lookupEmail) {
+        const { data } = await supabase.from('usuarios').select('*').eq('email', lookupEmail).maybeSingle();
+        legacyUser = data;
+    }
+
+    return mapProfileToUser(profile as Profile, legacyUser);
+};
+
 // ============ AUTHENTICATION ============
+const isNetworkAuthError = (err: { name?: string; status?: number; message?: string } | null | undefined) => {
+    if (!err) return false;
+    const msg = (err.message || '').toLowerCase();
+    return (
+        err.name === 'AuthRetryableFetchError' ||
+        err.status === 0 ||
+        msg.includes('failed to fetch') ||
+        msg.includes('networkerror') ||
+        msg.includes('network request failed') ||
+        msg.includes('fetch') ||
+        msg.includes('timeout')
+    );
+};
+
 export const authAPI = {
     login: async (email: string, password: string) => {
-        const { data, error } = await supabase
+        const cleanEmail = email.trim();
+
+        // 1. Intentar autenticación real con Supabase Auth
+        let authData: any = null;
+        let authError: any = null;
+        try {
+            const res = await supabase.auth.signInWithPassword({
+                email: cleanEmail,
+                password,
+            });
+            authData = res.data;
+            authError = res.error;
+        } catch (err: any) {
+            console.error('Error de conexión en signInWithPassword:', err);
+            throw new Error('No se pudo conectar con el servidor. Comprueba tu conexión a internet e inténtalo de nuevo.');
+        }
+
+        if (!authError && authData?.user && authData?.session) {
+            localStorage.removeItem('auth_token');
+            localStorage.removeItem('current_user');
+            const user = await fetchAuthProfileUser(authData.user);
+            return {
+                data: {
+                    token: authData.session.access_token,
+                    user,
+                    isSupabaseAuth: true,
+                },
+            };
+        }
+
+        if (authError) {
+            const msg = (authError.message || '').toLowerCase();
+            const code = (authError.code || '').toLowerCase();
+
+            if (isNetworkAuthError(authError)) {
+                console.error('Error de conexión Supabase Auth:', authError);
+                throw new Error('No se pudo conectar con el servidor. Comprueba tu conexión a internet e inténtalo de nuevo.');
+            }
+
+            if (code === 'email_not_confirmed' || msg.includes('email not confirmed')) {
+                throw new Error('Tu correo electrónico aún no está confirmado. Revisa tu bandeja de entrada para activarlo.');
+            }
+
+            if (
+                authError.status === 429 ||
+                code === 'over_request_rate_limit' ||
+                msg.includes('too many requests') ||
+                msg.includes('rate limit')
+            ) {
+                throw new Error('Has realizado demasiados intentos. Espera unos minutos antes de volver a intentarlo.');
+            }
+
+            const isInvalidCredentials =
+                code === 'invalid_credentials' ||
+                msg.includes('invalid login credentials') ||
+                msg.includes('invalid_credentials');
+
+            if (!isInvalidCredentials) {
+                console.error('Error inesperado en signInWithPassword:', authError);
+                throw new Error('No se pudo iniciar sesión en este momento. Inténtalo de nuevo más tarde.');
+            }
+        }
+
+        // 2. Fallback compatible para cuentas legacy existentes en tabla usuarios
+        const { data: legacyData, error: legacyError } = await supabase
             .from('usuarios')
             .select('*')
-            .eq('email', email)
+            .eq('email', cleanEmail)
             .eq('password', password)
-            .single();
+            .maybeSingle();
 
-        if (error || !data) throw new Error('Credenciales inválidas');
+        if (legacyError) {
+            console.error('Error consultando tabla usuarios:', legacyError);
+            if (isNetworkAuthError(legacyError)) {
+                throw new Error('No se pudo conectar con el servidor. Comprueba tu conexión a internet e inténtalo de nuevo.');
+            }
+            throw new Error('Email o contraseña incorrectos');
+        }
 
-        const token = 'supabase_token_' + Date.now();
-        const userData = { ...data };
+        if (!legacyData) {
+            throw new Error('Email o contraseña incorrectos');
+        }
+
+        const token = 'legacy_token_' + Date.now();
+        const userData = { ...legacyData };
         delete (userData as any).password;
 
         localStorage.setItem('auth_token', token);
         localStorage.setItem('current_user', JSON.stringify(userData));
 
-        return { data: { token, user: mapUser(userData) } };
+        return {
+            data: {
+                token,
+                user: mapUser(userData),
+                isSupabaseAuth: false,
+            },
+        };
+    },
+
+    register: async (params: { nombre: string; email: string; password: string; codigoComunidad: string }) => {
+        const cleanCode = params.codigoComunidad.trim().toUpperCase();
+        if (!cleanCode) {
+            throw new Error('El código de comunidad es obligatorio.');
+        }
+
+        // Validar código de invitación antes de crear usuario en Auth
+        const { data: matchedCommunities, error: rpcError } = await supabase.rpc('validate_community_invite_code', {
+            p_codigo: cleanCode,
+        });
+
+        if (rpcError) {
+            throw new Error('No se pudo validar el código de comunidad: ' + rpcError.message);
+        }
+
+        if (!matchedCommunities || (Array.isArray(matchedCommunities) && matchedCommunities.length === 0)) {
+            throw new Error('El código de comunidad no es válido o no corresponde a ninguna comunidad.');
+        }
+
+        // IMPORTANTE: nunca se envía `rol` ni `estado` desde el cliente;
+        // el trigger en BD asigna SIEMPRE rol='propietario' y estado='pendiente'.
+        const { data, error } = await supabase.auth.signUp({
+            email: params.email.trim(),
+            password: params.password,
+            options: {
+                data: {
+                    nombre: params.nombre.trim(),
+                    codigo_comunidad: cleanCode,
+                },
+            },
+        });
+
+        if (error) {
+            throw new Error(error.message);
+        }
+
+        return {
+            data: {
+                user: data.user,
+                session: data.session,
+                needsEmailConfirmation: !data.session,
+                communityName: Array.isArray(matchedCommunities) ? matchedCommunities[0]?.nombre : undefined,
+            },
+        };
+    },
+
+    resetPassword: async (email: string) => {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+            redirectTo: `${window.location.origin}/reset-password`,
+        });
+        if (error) throw new Error(error.message);
+        return { data: { success: true } };
+    },
+
+    updatePassword: async (newPassword: string) => {
+        const { error } = await supabase.auth.updateUser({ password: newPassword });
+        if (error) throw error;
+        return { data: { success: true } };
     },
 
     logout: async () => {
+        await supabase.auth.signOut();
         localStorage.removeItem('auth_token');
         localStorage.removeItem('current_user');
         localStorage.removeItem('selected_community_id');
@@ -113,8 +331,175 @@ export const authAPI = {
     },
 
     getCurrentUser: async () => {
-        const user = localStorage.getItem('current_user');
-        return { data: user ? mapUser(JSON.parse(user)) : null };
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (sessionData.session?.user) {
+            const user = await fetchAuthProfileUser(sessionData.session.user);
+            return { data: user };
+        }
+
+        const rawUser = localStorage.getItem('current_user');
+        if (!rawUser) return { data: null };
+        try {
+            return { data: mapUser(JSON.parse(rawUser)) };
+        } catch {
+            return { data: null };
+        }
+    },
+};
+
+// ============ PROFILES (AUTH USERS & APPROVALS) ============
+export const profilesAPI = {
+    getAll: async (comunidadId?: number) => {
+        let query = supabase
+            .from('profiles')
+            .select('*, viviendas(*), comunidades(id, nombre)')
+            .order('created_at', { ascending: false });
+        if (comunidadId) {
+            query = query.eq('comunidad_id', comunidadId);
+        }
+        return handleResponse(await query);
+    },
+
+    approveAndAssignDwelling: async (
+        profileId: string,
+        params: {
+            comunidadId: number;
+            piso: string;
+            puerta: string;
+            bloque?: string;
+            coeficiente: number;
+            nombre: string;
+            email?: string;
+            telefono?: string;
+            dni?: string;
+            legacyUsuarioId?: number | null;
+        }
+    ) => {
+        // 1. Crear registro en viviendas
+        const { data: vivienda, error: vivError } = await supabase
+            .from('viviendas')
+            .insert([
+                {
+                    comunidad_id: params.comunidadId,
+                    bloque: params.bloque || '',
+                    piso: params.piso.trim(),
+                    puerta: params.puerta.trim(),
+                    tipo: 'vivienda',
+                    coeficiente: Number(params.coeficiente) || 0,
+                },
+            ])
+            .select()
+            .single();
+
+        if (vivError || !vivienda) {
+            throw vivError || new Error('Error al crear la vivienda');
+        }
+
+        // 2. Sincronizar usuario en tabla legacy `usuarios` para mantener compatibilidad con cuotas/incidencias
+        let legacyId = params.legacyUsuarioId ?? null;
+        if (!legacyId && params.email) {
+            const { data: existingLegacy } = await supabase
+                .from('usuarios')
+                .select('id')
+                .eq('email', params.email)
+                .maybeSingle();
+            if (existingLegacy) {
+                legacyId = existingLegacy.id;
+            }
+        }
+
+        if (legacyId) {
+            await supabase
+                .from('usuarios')
+                .update({
+                    piso: params.piso.trim(),
+                    puerta: params.puerta.trim(),
+                    coeficiente: Number(params.coeficiente) || 0,
+                    comunidad_id: params.comunidadId,
+                })
+                .eq('id', legacyId);
+        } else if (params.email) {
+            const { data: createdLegacy } = await supabase
+                .from('usuarios')
+                .insert([
+                    {
+                        nombre: params.nombre,
+                        email: params.email,
+                        password: 'supabase_auth_user',
+                        rol: 'propietario',
+                        telefono: params.telefono || null,
+                        dni: params.dni || null,
+                        piso: params.piso.trim(),
+                        puerta: params.puerta.trim(),
+                        coeficiente: Number(params.coeficiente) || 0,
+                        fecha_alta: new Date().toISOString().split('T')[0],
+                        comunidad_id: params.comunidadId,
+                        communities: [params.comunidadId],
+                    },
+                ])
+                .select('id')
+                .single();
+            if (createdLegacy) {
+                legacyId = createdLegacy.id;
+            }
+        }
+
+        // 3. Activar perfil y vincular vivienda
+        return handleResponse(
+            await supabase
+                .from('profiles')
+                .update({
+                    estado: 'activo',
+                    vivienda_id: vivienda.id,
+                    comunidad_id: params.comunidadId,
+                    legacy_usuario_id: legacyId,
+                })
+                .eq('id', profileId)
+                .select('*, viviendas(*), comunidades(id, nombre)')
+                .single()
+        );
+    },
+
+    reject: async (profileId: string) => {
+        return handleResponse(
+            await supabase
+                .from('profiles')
+                .update({ estado: 'rechazado' })
+                .eq('id', profileId)
+                .select('*, viviendas(*), comunidades(id, nombre)')
+                .single()
+        );
+    },
+
+    updateRole: async (profileId: string, rol: UserRole, legacyUsuarioId?: number | null) => {
+        const res = handleResponse(
+            await supabase
+                .from('profiles')
+                .update({ rol })
+                .eq('id', profileId)
+                .select('*, viviendas(*), comunidades(id, nombre)')
+                .single()
+        );
+
+        if (legacyUsuarioId) {
+            await supabase.from('usuarios').update({ rol }).eq('id', legacyUsuarioId);
+        }
+        return res;
+    },
+
+    updateOwnProfile: async (profileId: string, data: { nombre?: string; telefono?: string; dni?: string }) => {
+        return handleResponse(
+            await supabase
+                .from('profiles')
+                .update({
+                    nombre: data.nombre,
+                    telefono: data.telefono ?? null,
+                    dni: data.dni ?? null,
+                })
+                .eq('id', profileId)
+                .select('*, viviendas(*), comunidades(id, nombre)')
+                .single()
+        );
     },
 };
 
@@ -487,7 +872,31 @@ export const communitiesAPI = {
         const { error } = await supabase.from('comunidades').delete().eq('id', id);
         if (error) throw error;
         return { data: { success: true } };
-    }
+    },
+
+    regenerateInviteCode: async (id: number) => {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (sessionData.session) {
+            const { data, error } = await supabase.rpc('regenerate_community_invite_code', { p_comunidad_id: id });
+            if (error) throw error;
+            return { data: data as string };
+        }
+
+        // Fallback para sesión legacy sin JWT de Supabase Auth
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let code = 'COM-';
+        for (let i = 0; i < 6; i++) {
+            code += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        const { data, error } = await supabase
+            .from('comunidades')
+            .update({ codigo_invitacion: code, codigo_invitacion_actualizado_at: new Date().toISOString() })
+            .eq('id', id)
+            .select('codigo_invitacion')
+            .single();
+        if (error) throw error;
+        return { data: data.codigo_invitacion as string };
+    },
 };
 
 // ============ CONTRACTS ============
@@ -562,6 +971,7 @@ export const maintenanceAPI = {
 
 export const api = {
     auth: authAPI,
+    profiles: profilesAPI,
     users: usersAPI,
     incidents: incidentsAPI,
     documents: documentsAPI,

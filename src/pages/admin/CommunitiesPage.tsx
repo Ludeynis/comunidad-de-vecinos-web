@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useData } from '../../context/DataContext';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
-import { Plus, Building2, MapPin, Users, Settings, Trash2, Edit2, Globe, X, AlertTriangle } from 'lucide-react';
+import { Plus, Building2, MapPin, Users, Settings, Trash2, Edit2, Globe, X, AlertTriangle, KeyRound, Copy, Check, RefreshCw } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
@@ -17,6 +17,9 @@ const CommunitiesPage = () => {
     const [selectedCommunity, setSelectedCommunity] = useState<any>(null);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
     const [isSaving, setIsSaving] = useState(false);
+    const [inviteCodes, setInviteCodes] = useState<Record<number, string>>({});
+    const [copiedId, setCopiedId] = useState<number | null>(null);
+    const [regeneratingId, setRegeneratingId] = useState<number | null>(null);
 
     const navigate = useNavigate();
 
@@ -67,6 +70,34 @@ const CommunitiesPage = () => {
         localStorage.setItem('selected_community_id', comunidadId.toString());
         navigate('/');
         window.location.reload();
+    };
+
+    const handleCopyCode = async (commId: number, code: string) => {
+        try {
+            await navigator.clipboard.writeText(code);
+            setCopiedId(commId);
+            addToast('Código de invitación copiado', 'success');
+            setTimeout(() => setCopiedId(null), 2000);
+        } catch {
+            addToast('No se pudo copiar el código', 'error');
+        }
+    };
+
+    const handleRegenerateCode = async (commId: number) => {
+        if (!window.confirm('¿Regenerar el código de invitación? El código anterior dejará de funcionar para nuevos registros.')) {
+            return;
+        }
+        setRegeneratingId(commId);
+        try {
+            const res = await api.communities.regenerateInviteCode(commId);
+            setInviteCodes(prev => ({ ...prev, [commId]: res.data }));
+            addToast(`Nuevo código generado: ${res.data}`, 'success');
+        } catch (err) {
+            console.error('Error regenerando código:', err);
+            addToast('Error al regenerar el código de invitación', 'error');
+        } finally {
+            setRegeneratingId(null);
+        }
     };
 
     const handleSave = async (e: React.FormEvent) => {
@@ -145,6 +176,40 @@ const CommunitiesPage = () => {
                                     <div className="flex items-center text-sm text-slate-500 font-medium">
                                         <Users className="w-4 h-4 mr-2 text-slate-400" />
                                         {comm.vecinos || comm._count?.usuarios || 0} Vecinos registrados
+                                    </div>
+                                </div>
+
+                                {/* Código de Invitación */}
+                                <div className="mb-5 p-3 rounded-xl bg-slate-50 border border-slate-100">
+                                    <div className="flex items-center justify-between mb-1.5">
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-1">
+                                            <KeyRound className="w-3 h-3 text-primary" /> Código de invitación
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleRegenerateCode(comm.id)}
+                                            disabled={regeneratingId === comm.id}
+                                            className="text-[10px] font-bold text-primary hover:underline flex items-center gap-1 disabled:opacity-50"
+                                            title="Generar nuevo código"
+                                        >
+                                            <RefreshCw className={`w-3 h-3 ${regeneratingId === comm.id ? 'animate-spin' : ''}`} />
+                                            {inviteCodes[comm.id] || comm.codigo_invitacion ? 'Regenerar' : 'Generar'}
+                                        </button>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <code className="text-sm font-black tracking-wider text-slate-800 font-mono">
+                                            {inviteCodes[comm.id] || comm.codigo_invitacion || 'Sin código'}
+                                        </code>
+                                        {(inviteCodes[comm.id] || comm.codigo_invitacion) && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleCopyCode(comm.id, inviteCodes[comm.id] || comm.codigo_invitacion)}
+                                                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-primary hover:border-primary/30 transition-colors"
+                                                title="Copiar código"
+                                            >
+                                                {copiedId === comm.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                                 <div className="flex gap-2 pt-4 border-t border-slate-50">

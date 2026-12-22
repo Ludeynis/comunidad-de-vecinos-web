@@ -1,8 +1,10 @@
-import { useState, useMemo, type ChangeEvent } from 'react';
+import { useState, useMemo, useEffect, useCallback, type ChangeEvent } from 'react';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { useToast } from '../../context/ToastContext';
+import { api } from '../../services/api';
 import { 
     Search, 
     Phone, 
@@ -17,9 +19,13 @@ import {
     AlertCircle,
     Calendar,
     FileText,
-    Edit2
+    Edit2,
+    UserCheck,
+    UserX,
+    Shield,
+    Clock
 } from 'lucide-react';
-import type { Owner } from '../../types';
+import type { Owner, Profile, UserRole } from '../../types';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import clsx from 'clsx';
@@ -55,8 +61,11 @@ const InputField = ({ label, type = "text", required = false, value, onChange, e
 );
 
 const OwnerList = () => {
-    const { owners, fees, incidents, addOwner, updateOwner } = useData();
+    const { owners, fees, incidents, addOwner, updateOwner, refreshData } = useData();
+    const { user: currentUser, selectedCommunityId } = useAuth();
     const { addToast } = useToast();
+
+    const isAdmin = currentUser?.role === 'admin' || currentUser?.rol === 'admin';
     
     // UI State
     const [searchTerm, setSearchTerm] = useState('');
@@ -65,11 +74,120 @@ const OwnerList = () => {
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [isEditMode, setIsEditMode] = useState(false);
     const [activeTab, setActiveTab] = useState<'info' | 'fees' | 'incidents' | 'notes'>('info');
+
+    // Profiles (Solicitudes pendientes y gestión de roles por admin)
+    const [profiles, setProfiles] = useState<Profile[]>([]);
+    const [loadingProfiles, setLoadingProfiles] = useState(false);
+    const [approvingProfile, setApprovingProfile] = useState<Profile | null>(null);
+    const [dwellingForm, setDwellingForm] = useState({
+        piso: '',
+        puerta: '',
+        bloque: '',
+        coeficiente: '5.00',
+    });
+    const [savingApproval, setSavingApproval] = useState(false);
+    const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
     
     // Form States
     const [formData, setFormData] = useState<Partial<Owner>>({});
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [internalNotes, setInternalNotes] = useState('');
+
+    const loadProfiles = useCallback(async () => {
+        if (!isAdmin) return;
+        setLoadingProfiles(true);
+        try {
+            const res = await api.profiles.getAll(selectedCommunityId || undefined);
+            setProfiles((res.data as Profile[]) || []);
+        } catch (err) {
+            console.warn('No se pudieron cargar perfiles:', err);
+        } finally {
+            setLoadingProfiles(false);
+        }
+    }, [isAdmin, selectedCommunityId]);
+
+    useEffect(() => {
+        loadProfiles();
+    }, [loadProfiles]);
+
+    const pendingProfiles = useMemo(
+        () => profiles.filter(p => p.estado === 'pendiente'),
+        [profiles]
+    );
+
+    const activeProfiles = useMemo(
+        () => profiles.filter(p => p.estado === 'activo'),
+        [profiles]
+    );
+
+    const handleOpenApproveModal = (profile: Profile) => {
+        setApprovingProfile(profile);
+        setDwellingForm({
+            piso: '',
+            puerta: '',
+            bloque: '',
+            coeficiente: '5.00',
+        });
+    };
+
+    const handleApproveProfile = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!approvingProfile) return;
+        if (!dwellingForm.piso.trim() || !dwellingForm.puerta.trim()) {
+            addToast('Piso y puerta son obligatorios para aprobar al propietario', 'error');
+            return;
+        }
+        setSavingApproval(true);
+        try {
+            const targetCommunityId = approvingProfile.comunidad_id || selectedCommunityId || 1;
+            await api.profiles.approveAndAssignDwelling(approvingProfile.id, {
+                comunidadId: targetCommunityId,
+                piso: dwellingForm.piso,
+                puerta: dwellingForm.puerta,
+                bloque: dwellingForm.bloque,
+                coeficiente: Number(dwellingForm.coeficiente) || 0,
+                nombre: approvingProfile.nombre,
+                email: approvingProfile.email,
+                telefono: approvingProfile.telefono,
+                dni: approvingProfile.dni,
+                legacyUsuarioId: approvingProfile.legacy_usuario_id,
+            });
+            addToast(`${approvingProfile.nombre} aprobado y vivienda asignada`, 'success');
+            setApprovingProfile(null);
+            await Promise.all([loadProfiles(), refreshData()]);
+        } catch (err) {
+            console.error('Error aprobando perfil:', err);
+            addToast('Error al aprobar la solicitud', 'error');
+        } finally {
+            setSavingApproval(false);
+        }
+    };
+
+    const handleRejectProfile = async (profile: Profile) => {
+        if (!window.confirm(`¿Rechazar la solicitud de ${profile.nombre}?`)) return;
+        try {
+            await api.profiles.reject(profile.id);
+            addToast('Solicitud rechazada', 'success');
+            await loadProfiles();
+        } catch (err) {
+            console.error('Error rechazando perfil:', err);
+            addToast('No se pudo rechazar la solicitud', 'error');
+        }
+    };
+
+    const handleChangeProfileRole = async (profile: Profile, newRole: UserRole) => {
+        setUpdatingRoleId(profile.id);
+        try {
+            await api.profiles.updateRole(profile.id, newRole, profile.legacy_usuario_id);
+            addToast(`Rol de ${profile.nombre} actualizado a ${newRole}`, 'success');
+            await Promise.all([loadProfiles(), refreshData()]);
+        } catch (err) {
+            console.error('Error actualizando rol:', err);
+            addToast('No se pudo actualizar el rol. Solo un administrador activo puede hacerlo.', 'error');
+        } finally {
+            setUpdatingRoleId(null);
+        }
+    };
 
     // Filters & Memoized Data
     const filteredOwners = useMemo(() => {
@@ -200,6 +318,62 @@ const OwnerList = () => {
                 </div>
             </div>
 
+            {/* Solicitudes Pendientes de Aprobación (Solo Admin) */}
+            {isAdmin && pendingProfiles.length > 0 && (
+                <Card className="border-amber-200 bg-amber-50/40 shadow-sm">
+                    <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center gap-2.5">
+                            <div className="p-2 rounded-xl bg-amber-100 text-amber-700">
+                                <Clock className="w-5 h-5" />
+                            </div>
+                            <div>
+                                <h2 className="text-base font-black text-slate-800">
+                                    Solicitudes Pendientes ({pendingProfiles.length})
+                                </h2>
+                                <p className="text-xs text-slate-500">
+                                    Vecinos registrados que esperan aprobación y asignación de vivienda
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {pendingProfiles.map((prof) => (
+                            <div
+                                key={prof.id}
+                                className="bg-white rounded-2xl p-4 border border-amber-200/70 shadow-sm flex flex-col justify-between gap-4"
+                            >
+                                <div className="flex items-start justify-between gap-3">
+                                    <div>
+                                        <p className="font-bold text-slate-800">{prof.nombre}</p>
+                                        <p className="text-xs text-slate-500">{prof.email}</p>
+                                        <p className="text-[11px] text-slate-400 mt-1">
+                                            Comunidad: {prof.comunidades?.nombre || `#${prof.comunidad_id ?? '-'}`}
+                                        </p>
+                                    </div>
+                                    <Badge variant="warning">Pendiente</Badge>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleOpenApproveModal(prof)}
+                                        className="flex-1 px-3 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1.5"
+                                    >
+                                        <UserCheck className="w-4 h-4" /> Aprobar y Asignar Vivienda
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRejectProfile(prof)}
+                                        className="px-3 py-2 bg-rose-50 text-rose-600 rounded-xl text-xs font-bold hover:bg-rose-100 transition-colors flex items-center justify-center gap-1"
+                                    >
+                                        <UserX className="w-4 h-4" /> Rechazar
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </Card>
+            )}
+
             {/* Main Table Card */}
             <Card className="p-0 overflow-hidden border-none shadow-xl shadow-slate-200/50">
                 <div className="overflow-x-auto">
@@ -288,6 +462,151 @@ const OwnerList = () => {
                     </table>
                 </div>
             </Card>
+
+            {/* Gestión de Roles para cuentas registradas con Supabase Auth (Solo Admin) */}
+            {isAdmin && (activeProfiles.length > 0 || loadingProfiles) && (
+                <Card className="border-none shadow-lg shadow-slate-200/40">
+                    <div className="flex items-center gap-2.5 mb-4">
+                        <div className="p-2 rounded-xl bg-blue-50 text-primary">
+                            <Shield className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <h2 className="text-base font-black text-slate-800">Roles de Cuentas Registradas</h2>
+                            <p className="text-xs text-slate-500">
+                                Solo un administrador puede asignar los roles de Presidente o Administrador
+                            </p>
+                        </div>
+                    </div>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                            <thead>
+                                <tr className="border-b border-slate-100 text-[11px] font-black uppercase tracking-widest text-slate-400">
+                                    <th className="py-3 px-4">Usuario</th>
+                                    <th className="py-3 px-4">Vivienda</th>
+                                    <th className="py-3 px-4">Rol Actual</th>
+                                    <th className="py-3 px-4 text-right">Asignar Rol</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {activeProfiles.map((prof) => (
+                                    <tr key={prof.id} className="hover:bg-slate-50/50">
+                                        <td className="py-3 px-4">
+                                            <div className="font-bold text-slate-800">{prof.nombre}</div>
+                                            <div className="text-xs text-slate-500">{prof.email}</div>
+                                        </td>
+                                        <td className="py-3 px-4 text-slate-600">
+                                            {prof.viviendas
+                                                ? `Piso ${prof.viviendas.piso} · Pta ${prof.viviendas.puerta} (${prof.viviendas.coeficiente}%)`
+                                                : 'Sin vivienda'}
+                                        </td>
+                                        <td className="py-3 px-4">
+                                            <Badge variant={prof.rol === 'admin' ? 'danger' : prof.rol === 'presidente' ? 'info' : 'default'}>
+                                                {prof.rol.toUpperCase()}
+                                            </Badge>
+                                        </td>
+                                        <td className="py-3 px-4 text-right">
+                                            <select
+                                                value={prof.rol}
+                                                disabled={updatingRoleId === prof.id || prof.id === currentUser?.authId}
+                                                onChange={(e) => handleChangeProfileRole(prof, e.target.value as UserRole)}
+                                                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50"
+                                            >
+                                                <option value="propietario">Propietario</option>
+                                                <option value="presidente">Presidente</option>
+                                                <option value="admin">Administrador</option>
+                                            </select>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </Card>
+            )}
+
+            {/* APPROVE & ASSIGN DWELLING MODAL */}
+            {approvingProfile && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+                    <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
+                        <div className="px-6 py-5 border-b border-slate-100 flex justify-between items-center bg-slate-50/60">
+                            <div>
+                                <h3 className="font-black text-lg text-slate-800">Aprobar y Asignar Vivienda</h3>
+                                <p className="text-xs text-slate-500">{approvingProfile.nombre} ({approvingProfile.email})</p>
+                            </div>
+                            <button onClick={() => setApprovingProfile(null)} className="p-2 hover:bg-slate-200 rounded-full text-slate-400">
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+                        <form onSubmit={handleApproveProfile} className="p-6 space-y-4">
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-sm font-semibold text-slate-700 mb-1">Piso <span className="text-red-500">*</span></label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={dwellingForm.piso}
+                                        onChange={(e) => setDwellingForm({ ...dwellingForm, piso: e.target.value })}
+                                        placeholder="Ej: 2º"
+                                        className="w-full px-4 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-primary/20 outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-semibold text-slate-700 mb-1">Puerta <span className="text-red-500">*</span></label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={dwellingForm.puerta}
+                                        onChange={(e) => setDwellingForm({ ...dwellingForm, puerta: e.target.value })}
+                                        placeholder="Ej: A"
+                                        className="w-full px-4 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-primary/20 outline-none"
+                                    />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-sm font-semibold text-slate-700 mb-1">Bloque / Escalera</label>
+                                    <input
+                                        type="text"
+                                        value={dwellingForm.bloque}
+                                        onChange={(e) => setDwellingForm({ ...dwellingForm, bloque: e.target.value })}
+                                        placeholder="Opcional"
+                                        className="w-full px-4 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-primary/20 outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-semibold text-slate-700 mb-1">Coeficiente (%) <span className="text-red-500">*</span></label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        required
+                                        value={dwellingForm.coeficiente}
+                                        onChange={(e) => setDwellingForm({ ...dwellingForm, coeficiente: e.target.value })}
+                                        className="w-full px-4 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-primary/20 outline-none"
+                                    />
+                                </div>
+                            </div>
+                            <div className="pt-4 flex justify-end gap-3 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setApprovingProfile(null)}
+                                    className="px-4 py-2 font-bold text-slate-500 hover:text-slate-700"
+                                >
+                                    Cancelar
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={savingApproval}
+                                    className="px-6 py-2.5 bg-emerald-600 text-white font-bold rounded-xl hover:bg-emerald-700 transition-colors flex items-center gap-2 disabled:opacity-60"
+                                >
+                                    <UserCheck className="w-4 h-4" />
+                                    {savingApproval ? 'Aprobando...' : 'Confirmar Aprobación'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
 
             {/* DETAIL MODAL */}
             {isDetailModalOpen && selectedOwner && (

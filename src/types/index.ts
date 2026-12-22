@@ -1,4 +1,5 @@
 export type UserRole = 'propietario' | 'presidente' | 'admin';
+export type UserStatus = 'pendiente' | 'activo' | 'rechazado';
 
 export interface Community {
     id: number;
@@ -8,18 +9,59 @@ export interface Community {
     vecinos: number;
     imagen: string;
     cuota_mensual?: number;
+    codigo_invitacion?: string;
+    codigo_invitacion_actualizado_at?: string;
+}
+
+export interface Dwelling {
+    id: number;
+    comunidad_id: number;
+    bloque?: string;
+    piso: string;
+    puerta: string;
+    tipo: 'vivienda' | 'local' | 'garaje' | 'trastero';
+    coeficiente: number;
+    metros_cuadrados?: number;
+}
+
+export interface Profile {
+    id: string;
+    email?: string;
+    nombre: string;
+    rol: UserRole;
+    comunidad_id: number | null;
+    vivienda_id: number | null;
+    estado: UserStatus;
+    telefono?: string;
+    dni?: string;
+    notas?: string;
+    legacy_usuario_id?: number | null;
+    created_at?: string;
+    updated_at?: string;
+    viviendas?: Dwelling | null;
+    comunidades?: { id: number; nombre: string } | null;
 }
 
 export interface User {
     id: number;
+    authId?: string;
     email: string;
     password?: string;
     name: string;
     role: UserRole;
+    estado?: UserStatus;
     nombre?: string;
     rol?: string;
     comunidad_id?: number;
+    vivienda_id?: number | null;
+    viviendaId?: number;
     propietarioId?: number;
+    piso?: string;
+    puerta?: string;
+    coeficiente?: number;
+    telefono?: string;
+    dni?: string;
+    fechaAlta?: string;
     avatar?: string;
     communities: number[];
     roles: { [communityId: number]: string };
@@ -53,6 +95,7 @@ export interface Owner {
 export interface Property {
     id: number;
     propietarioId: number;
+    comunidad_id?: number;
     piso: string;
     puerta: string;
     bloque?: string;

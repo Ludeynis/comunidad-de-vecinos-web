@@ -3,6 +3,7 @@ import { Outlet, Navigate, NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import NotificationDropdown from '../ui/NotificationDropdown';
 import { useNotifications } from '../../context/NotificationContext';
+import PendingApprovalPage from '../../pages/PendingApprovalPage';
 
 import {
     Building2,
@@ -35,6 +36,10 @@ const MainLayout = () => {
 
     if (!currentUser) {
         return <Navigate to="/login" replace />;
+    }
+
+    if (currentUser.estado === 'pendiente' || currentUser.estado === 'rechazado') {
+        return <PendingApprovalPage />;
     }
 
     if (!selectedCommunityId) {
@@ -216,9 +221,11 @@ const MainLayout = () => {
                                 </>
                             )}
                         </div>
-                        <NavLink to="/configuracion" className="p-2 text-slate-500 hover:bg-slate-100 rounded-full transition-colors">
-                            <Settings className="w-6 h-6" />
-                        </NavLink>
+                        {role === 'admin' && (
+                            <NavLink to="/configuracion" className="p-2 text-slate-500 hover:bg-slate-100 rounded-full transition-colors">
+                                <Settings className="w-6 h-6" />
+                            </NavLink>
+                        )}
                     </div>
                 </header>
 
