@@ -159,14 +159,26 @@ const FeesPage = () => {
         }
     };
 
+    const formatFeeTipo = (tipo?: string) => {
+        switch ((tipo || 'cuota mensual').toLowerCase()) {
+            case 'derrama': return 'Derrama';
+            case 'morosidad': return 'Morosidad';
+            case 'otros': return 'Otros';
+            case 'cuota mensual':
+            default: return 'Cuota mensual';
+        }
+    };
+
     async function downloadReceipt(fee: Fee) {
         const feeAnio = fee.año ?? (fee as any).anio;
         const feeMes = fee.mes ?? (fee as any).mes;
         const feeConcepto = fee.concepto ?? (fee as any).concepto;
+        const feeTipo = formatFeeTipo((fee as Fee & { tipo?: string }).tipo);
         const feeImporte = fee.importe ?? (fee as any).importe;
         const feeFechaPago = fee.fechaPago ?? (fee as any).fecha_pago;
+        const feeFechaEmision = fee.fechaEmision ?? (fee as any).fecha_emision;
         const propietarioId = fee.propietarioId ?? (fee as any).propietario_id;
-        const feeRecibo = fee.recibo ?? (fee as any).recibo ?? `REC-${fee.id}-${feeAnio}-${feeMes}-${propietarioId}`;
+        const feeRecibo = (fee as Fee & { numero_recibo?: string }).numero_recibo ?? fee.recibo ?? `REC-${feeAnio}-${String(fee.id).padStart(6, '0')}`;
         
         const community =
             communities.find(c => c.id === (fee.comunidad_id ?? fee.comunidadId)) ||
@@ -220,14 +232,17 @@ const FeesPage = () => {
         
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(10);
-        doc.text(`Nº Referencia:`, 25, currentY + 10);
+        doc.text(`Nº de Recibo:`, 25, currentY + 10);
         doc.text(String(feeRecibo), 60, currentY + 10);
         
         doc.text(`Fecha Emisión:`, 25, currentY + 17);
-        doc.text(fee.fechaEmision ? new Date(fee.fechaEmision).toLocaleDateString() : new Date().toLocaleDateString(), 60, currentY + 17);
+        doc.text(feeFechaEmision ? new Date(feeFechaEmision).toLocaleDateString('es-ES') : new Date().toLocaleDateString('es-ES'), 60, currentY + 17);
         
         doc.text(`Fecha de Pago:`, 25, currentY + 24);
-        doc.text(feeFechaPago ? new Date(feeFechaPago).toLocaleDateString() : 'Pendiente', 60, currentY + 24);
+        doc.text(feeFechaPago ? new Date(feeFechaPago).toLocaleDateString('es-ES') : 'Pendiente', 60, currentY + 24);
+
+        doc.text(`Tipo:`, 25, currentY + 31);
+        doc.text(feeTipo, 60, currentY + 31);
 
         // Col 2: Propietario Data
         doc.setFont('helvetica', 'bold');
@@ -260,7 +275,7 @@ const FeesPage = () => {
         doc.setFont('helvetica', 'normal');
         doc.rect(20, currentY, 170, 25); // Item box
         
-        const conceptText = feeConcepto || `Cuota ordinaria mensual - ${format(new Date(feeAnio, feeMes - 1), 'MMMM yyyy', { locale: es })}`;
+        const conceptText = feeConcepto || `${feeTipo} - ${format(new Date(feeAnio, feeMes - 1), 'MMMM yyyy', { locale: es })}`;
         // Wrap text if needed
         const splitConcept = doc.splitTextToSize(conceptText, 120);
         doc.text(splitConcept, 25, currentY + 12);
@@ -291,10 +306,25 @@ const FeesPage = () => {
     };
 
     if (currentUser?.role === 'propietario') {
-        const ownerFees = fees.filter(f => (f.propietarioId ?? (f as any).propietario_id) === currentUser.id);
-        const totalPaid = ownerFees.filter(f => f.estado === 'pagada').reduce((acc, f) => acc + (f.importe ?? (f as any).importe), 0);
-        const totalPending = ownerFees.filter(f => f.estado === 'pendiente' || f.estado === 'vencida').reduce((acc, f) => acc + (f.importe ?? (f as any).importe), 0);
-        const nextDue = ownerFees.filter(f => f.estado === 'pendiente').sort((a, b) => ((a.año ?? (a as any).anio) * 12 + (a.mes ?? (a as any).mes)) - ((b.año ?? (b as any).anio) * 12 + (b.mes ?? (b as any).mes)))[0];
+        // Para propietario autenticado con Supabase, la RLS ya devuelve únicamente sus cuotas
+        const ownerFees = [...fees].sort(
+            (a, b) =>
+                (Number(b.año ?? (b as any).anio ?? 0) * 12 + Number(b.mes ?? 0)) -
+                (Number(a.año ?? (a as any).anio ?? 0) * 12 + Number(a.mes ?? 0))
+        );
+        const totalPaid = ownerFees
+            .filter(f => f.estado === 'pagada')
+            .reduce((acc, f) => acc + Number(f.importe ?? 0), 0);
+        const totalPending = ownerFees
+            .filter(f => f.estado === 'pendiente' || f.estado === 'vencida' || f.estado === 'parcial')
+            .reduce((acc, f) => acc + Number(f.importe ?? 0), 0);
+        const nextDue = ownerFees
+            .filter(f => f.estado === 'pendiente' || f.estado === 'vencida' || f.estado === 'parcial')
+            .sort(
+                (a, b) =>
+                    (Number(a.año ?? (a as any).anio ?? 0) * 12 + Number(a.mes ?? 0)) -
+                    (Number(b.año ?? (b as any).anio ?? 0) * 12 + Number(b.mes ?? 0))
+            )[0];
         const isDelinquent = ownerFees.some(f => f.estado === 'vencida');
 
         return (
@@ -350,6 +380,7 @@ const FeesPage = () => {
                         <table className="w-full text-sm text-left">
                             <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-200">
                                 <tr>
+                                    <th className="px-6 py-4">Tipo</th>
                                     <th className="px-6 py-4">Concepto</th>
                                     <th className="px-6 py-4">F. Emisión</th>
                                     <th className="px-6 py-4">Importe</th>
@@ -358,17 +389,26 @@ const FeesPage = () => {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                                {ownerFees.sort((a, b) => ((b.año ?? (b as any).anio) * 12 + (b.mes ?? (b as any).mes)) - ((a.año ?? (a as any).anio) * 12 + (a.mes ?? (a as any).mes))).map(fee => {
+                                {ownerFees.map(fee => {
                                     const feeAnio = fee.año ?? (fee as any).año ?? (fee as any).anio;
                                     const feeMes = fee.mes ?? (fee as any).mes;
                                     const feeConcepto = fee.concepto ?? (fee as any).concepto;
+                                    const feeTipo = formatFeeTipo((fee as Fee & { tipo?: string }).tipo);
                                     const feeFechaEmision = fee.fechaEmision ?? (fee as any).fecha_emision;
-                                    const feeImporte = fee.importe ?? (fee as any).importe;
+                                    const feeImporte = Number(fee.importe ?? 0);
                                     const feeEstado = fee.estado ?? (fee as any).estado;
                                     return (
                                         <tr key={fee.id} className="hover:bg-slate-50/50 transition-colors group cursor-pointer" onClick={() => { setSelectedFee(fee); setIsDetailModalOpen(true); }}>
+                                            <td className="px-6 py-4">
+                                                <Badge variant="info">
+                                                    <span className="text-[11px] font-semibold">{feeTipo}</span>
+                                                </Badge>
+                                            </td>
                                             <td className="px-6 py-4 font-medium text-slate-700">
-                                                {feeConcepto || `Cuota Mensual ${format(new Date(feeAnio, feeMes - 1), 'MMMM yyyy', { locale: es })}`}
+                                                <div>{feeConcepto || `Cuota Mensual ${format(new Date(feeAnio, feeMes - 1), 'MMMM yyyy', { locale: es })}`}</div>
+                                                <div className="text-xs text-slate-400 capitalize">
+                                                    {format(new Date(feeAnio, feeMes - 1), 'MMMM yyyy', { locale: es })}
+                                                </div>
                                             </td>
                                             <td className="px-6 py-4 text-slate-500">
                                                 {feeFechaEmision ? format(new Date(feeFechaEmision), 'dd/MM/yyyy') : `01/${feeMes.toString().padStart(2, '0')}/${feeAnio}`}
@@ -384,28 +424,21 @@ const FeesPage = () => {
                                             </Badge>
                                         </td>
                                         <td className="px-6 py-4 text-right">
-                                            <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity" onClick={e => e.stopPropagation()}>
+                                            <div className="flex justify-end gap-2" onClick={e => e.stopPropagation()}>
                                                 <button
                                                     onClick={() => { setSelectedFee(fee); setIsDetailModalOpen(true); }}
                                                     className="p-2 text-slate-400 hover:text-primary transition-colors hover:bg-white rounded-lg border border-transparent hover:border-slate-200"
+                                                    title="Ver Detalles"
                                                 >
                                                     <Eye className="w-5 h-5" />
                                                 </button>
-                                                {feeEstado === 'pagada' ? (
+                                                {feeEstado === 'pagada' && (
                                                     <button
                                                         onClick={() => downloadReceipt(fee as Fee)}
                                                         className="p-2 text-emerald-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg border border-transparent hover:border-emerald-100"
                                                         title="Descargar Recibo"
                                                     >
                                                         <Download className="w-5 h-5" />
-                                                    </button>
-                                                ) : (
-                                                    <button
-                                                        onClick={() => handleTogglePayment(fee.id, feeEstado)}
-                                                        className="p-2 text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg border border-transparent hover:border-blue-100"
-                                                        title="Marcar como Pagada"
-                                                    >
-                                                        <CheckCircle className="w-5 h-5" />
                                                     </button>
                                                 )}
                                             </div>
@@ -430,11 +463,13 @@ const FeesPage = () => {
         const sAnio = selectedFee.año ?? (selectedFee as any).anio;
         const sMes = selectedFee.mes;
         const sConcepto = selectedFee.concepto;
+        const sTipo = formatFeeTipo((selectedFee as Fee & { tipo?: string }).tipo);
         const sFechaEmision = selectedFee.fechaEmision ?? (selectedFee as any).fecha_emision;
         const sFechaVencimiento = selectedFee.fechaVencimiento ?? (selectedFee as any).fecha_vencimiento;
         const sEstado = selectedFee.estado;
         const sFechaPago = selectedFee.fechaPago ?? (selectedFee as any).fecha_pago;
-        const sRecibo = selectedFee.recibo;
+        const sRecibo = (selectedFee as Fee & { numero_recibo?: string }).numero_recibo ?? selectedFee.recibo;
+        const isOwnerView = currentUser?.role === 'propietario';
 
         const { daysDiff, isOverdue } = getDaysInfo(selectedFee);
 
@@ -472,9 +507,12 @@ const FeesPage = () => {
                                         </p>
                                     </div>
                                 </div>
-                                <div className="p-4 rounded-xl border border-dashed border-slate-200">
-                                    <p className="text-slate-500 text-xs uppercase tracking-wider font-bold mb-2">Descripción</p>
-                                    <p className="text-slate-800 italic">"{sConcepto || `Cuota ordinaria de la comunidad para el mes de ${format(new Date(sAnio, sMes - 1), 'MMMM', { locale: es })}`}"</p>
+                                <div className="p-4 rounded-xl border border-dashed border-slate-200 space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <p className="text-slate-500 text-xs uppercase tracking-wider font-bold">Concepto</p>
+                                        <Badge variant="info">{sTipo}</Badge>
+                                    </div>
+                                    <p className="text-slate-800 italic">"{sConcepto || `${sTipo} para el mes de ${format(new Date(sAnio, sMes - 1), 'MMMM', { locale: es })}`}"</p>
                                 </div>
 
                                 {sEstado === 'pagada' ? (
@@ -506,28 +544,20 @@ const FeesPage = () => {
                                 )}
                             </div>
                             <div className="p-6 bg-slate-50 border-t border-slate-100 flex gap-4">
-                                {sEstado !== 'pagada' ? (
+                                {sEstado === 'pagada' ? (
                                     <button
-                                        onClick={() => handleTogglePayment(selectedFee.id, sEstado)}
-                                        className="flex-1 py-3 bg-primary text-white rounded-xl font-bold hover:bg-blue-600 shadow-xl shadow-blue-500/20 flex items-center justify-center transform transition-transform active:scale-95"
+                                        onClick={() => downloadReceipt(selectedFee)}
+                                        className="flex-1 py-3 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 shadow-xl shadow-emerald-500/20 flex items-center justify-center transform transition-transform active:scale-95"
                                     >
-                                        <CheckCircle className="w-5 h-5 mr-2" /> Marcar como Pagada
+                                        <Download className="w-5 h-5 mr-2" /> Descargar Recibo
                                     </button>
+                                ) : isOwnerView ? (
+                                    <div className="flex-1 text-center text-xs text-slate-500 font-medium py-2">
+                                        El estado de pago se actualiza automáticamente tras confirmar el pago.
+                                    </div>
                                 ) : (
-                                    <div className="flex gap-2 flex-1">
-                                        <button
-                                            onClick={() => downloadReceipt(selectedFee)}
-                                            className="flex-[2] py-3 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 shadow-xl shadow-emerald-500/20 flex items-center justify-center transform transition-transform active:scale-95"
-                                        >
-                                            <Download className="w-5 h-5 mr-2" /> Descargar Recibo
-                                        </button>
-                                        <button
-                                            onClick={() => handleTogglePayment(selectedFee.id, sEstado)}
-                                            className="flex-1 py-3 bg-slate-100 text-slate-700 rounded-xl font-bold hover:bg-slate-200 shadow-xl shadow-slate-200/50 flex items-center justify-center transform transition-transform active:scale-95 text-sm"
-                                            title="Deshacer pago"
-                                        >
-                                            <X className="w-4 h-4 mr-1" /> Deshacer
-                                        </button>
+                                    <div className="flex-1 text-center text-xs text-slate-500 font-medium py-2">
+                                        Solo el servidor (service role) puede marcar una cuota como pagada.
                                     </div>
                                 )}
                             </div>

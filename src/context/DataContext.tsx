@@ -145,11 +145,46 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLoading(true);
         console.log('=== CARGANDO DATOS ===');
         const cid = selectedCommunityId || undefined;
+        const isOwner = currentUser.role === 'propietario' || currentUser.rol === 'propietario';
         try {
             // Fetch communities separately so they always load even if scoped requests fail
-            const commsRes = await api.communities.getAll();
-            if (commsRes.data) {
-                setCommunities(commsRes.data);
+            try {
+                const commsRes = await api.communities.getAll();
+                if (commsRes.data) {
+                    setCommunities(commsRes.data);
+                }
+            } catch (commErr) {
+                console.warn('Error cargando comunidades:', commErr);
+            }
+
+            if (isOwner) {
+                // Para propietarios: cargar solo lo necesario (no propietarios, proveedores, gastos, mantenimientos ni contratos).
+                // Las cuotas se consultan sin filtro en cliente: RLS ya devuelve únicamente las suyas.
+                const [incidentsRes, docsRes, feesRes, annRes, eventsRes] = await Promise.allSettled([
+                    api.incidents.getAll(cid),
+                    api.documents.getAll(cid),
+                    api.quotas.getAll(),
+                    api.announcements.getAll(cid),
+                    api.events.getAll(cid),
+                ]);
+
+                setIncidents(incidentsRes.status === 'fulfilled' ? (incidentsRes.value.data || []) : []);
+                setDocuments(docsRes.status === 'fulfilled' ? (docsRes.value.data || []) : []);
+                setFees(feesRes.status === 'fulfilled' ? (feesRes.value.data || []) : []);
+                setAnnouncements(annRes.status === 'fulfilled' ? (annRes.value.data || []) : []);
+                setEvents(eventsRes.status === 'fulfilled' ? (eventsRes.value.data || []) : []);
+
+                // No cargar ni exponer colecciones de gestión al propietario
+                setOwners([]);
+                setExpenses([]);
+                setProviders([]);
+                setMaintenances([]);
+                setContracts([]);
+
+                if (feesRes.status === 'rejected') {
+                    console.error('Error cargando cuotas del propietario:', feesRes.reason);
+                }
+                return;
             }
 
             const [

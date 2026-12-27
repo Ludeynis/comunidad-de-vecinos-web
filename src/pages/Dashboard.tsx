@@ -501,25 +501,85 @@ const PresidenteDashboard = ({ data, navigate }: { data: DashboardData; navigate
 };
 
 // --- Propietario Dashboard View ---
-const OwnerDashboard = ({ data, navigate }: { data: DashboardData; navigate: NavigateFunction }) => {
-    const { currentUser, fees, incidents, announcements } = data;
-    const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+type AnnouncementWithMeta = Announcement & {
+    fecha_creacion?: string;
+    autor_id?: number;
+    autor_nombre?: string;
+};
 
-    const myFees = fees.filter((f: Fee & { propietario_id?: number }) => f.propietario_id === currentUser?.id || f.propietarioId === currentUser?.id);
+const OwnerDashboard = ({ data, navigate }: { data: DashboardData; navigate: NavigateFunction }) => {
+    const { currentUser, fees, incidents, announcements, owners } = data;
+    const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+    const [selectedAnnouncement, setSelectedAnnouncement] = useState<AnnouncementWithMeta | null>(null);
+
+    // Para propietario autenticado con Supabase, la RLS ya devuelve únicamente sus cuotas
+    const myFees = [...fees]
+        .sort((a: Fee & { anio?: number }, b: Fee & { anio?: number }) => {
+            const aYear = Number(a.año ?? a.anio ?? 0);
+            const bYear = Number(b.año ?? b.anio ?? 0);
+            const aMonth = Number(a.mes ?? 0);
+            const bMonth = Number(b.mes ?? 0);
+            return bYear * 12 + bMonth - (aYear * 12 + aMonth);
+        });
+
     const myIncidents = incidents.filter((i: Incident) => i.creado_por_id === currentUser?.id || i.propietarioId === currentUser?.id);
-    
-    const pendingAmount = myFees
-        .filter((f: Fee) => f.estado === 'pendiente' || f.estado === 'vencida')
-        .reduce((acc: number, f: Fee) => acc + (f.importe || 0), 0);
+
+    const pendingFees = myFees.filter((f: Fee) => f.estado === 'pendiente' || f.estado === 'vencida' || f.estado === 'parcial');
+    const pendingAmount = pendingFees.reduce((acc: number, f: Fee) => acc + Number(f.importe || 0), 0);
 
     const totalPaidAmount = myFees
         .filter((f: Fee) => f.estado === 'pagada')
-        .reduce((acc: number, f: Fee) => acc + (f.importe || 0), 0);
+        .reduce((acc: number, f: Fee) => acc + Number(f.importe || 0), 0);
 
-    const openIncidentsCount = myIncidents.filter((i: any) => i.estado !== 'resuelta' && i.estado !== 'cerrada').length;
-    const resolvedIncidentsCount = myIncidents.filter((i: any) => i.estado === 'resuelta' || i.estado === 'cerrada').length;
+    const openIncidentsCount = myIncidents.filter((i: Incident) => i.estado !== 'resuelta' && i.estado !== 'cerrada').length;
+    const resolvedIncidentsCount = myIncidents.filter((i: Incident) => i.estado === 'resuelta' || i.estado === 'cerrada').length;
     
-    const isMoroso = pendingAmount > 0;
+    const hasDebt = pendingFees.length > 0 && pendingAmount > 0;
+    const isMoroso = hasDebt;
+
+    const displayedFees = [...pendingFees, ...myFees.filter((f: Fee) => f.estado === 'pagada')].slice(0, 4);
+
+    const formatEuro = (amount: number) =>
+        `${Number(amount || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€`;
+
+    const formatFeePeriod = (f: Fee & { anio?: number }) => {
+        const year = Number(f.año ?? f.anio ?? 0);
+        const month = Number(f.mes ?? 1);
+        if (!year || !month) return 'Sin periodo';
+        return format(new Date(year, month - 1), 'MMMM yyyy', { locale: es });
+    };
+
+    const formatSafeDate = (raw?: string, pattern = 'd MMM yyyy') => {
+        if (!raw) return 'Sin fecha';
+        const d = new Date(raw);
+        if (Number.isNaN(d.getTime())) return 'Sin fecha';
+        return format(d, pattern, { locale: es });
+    };
+
+    const getAnnouncementAuthor = (ad: AnnouncementWithMeta) => {
+        if (ad.autor_nombre) return ad.autor_nombre;
+        const authorId = ad.autorId ?? ad.autor_id;
+        if (authorId != null) {
+            const owner = owners.find((o: Owner) => Number(o.id) === Number(authorId));
+            if (owner) {
+                return owner.apellidos && !owner.nombre.includes(owner.apellidos)
+                    ? `${owner.nombre} ${owner.apellidos}`
+                    : owner.nombre;
+            }
+        }
+        return 'Administración';
+    };
+
+    const truncateText = (text: string, maxLength = 120) => {
+        if (!text) return '';
+        return text.length > maxLength ? `${text.slice(0, maxLength).trimEnd()}…` : text;
+    };
+
+    const sortedAnnouncements: AnnouncementWithMeta[] = [...announcements].sort((a, b) => {
+        const aDate = new Date((a as AnnouncementWithMeta).fecha || (a as AnnouncementWithMeta).fecha_creacion || 0).getTime();
+        const bDate = new Date((b as AnnouncementWithMeta).fecha || (b as AnnouncementWithMeta).fecha_creacion || 0).getTime();
+        return bDate - aDate;
+    });
 
     const ProfileModal = () => (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm animate-in fade-in duration-200">
@@ -683,27 +743,77 @@ const OwnerDashboard = ({ data, navigate }: { data: DashboardData; navigate: Nav
 
                 {/* Saldo y Cuotas */}
                 <Card className="lg:col-span-2 border-none shadow-sm" title="Mis Pagos">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
                         <div className="space-y-4">
                             <div>
                                 <p className="text-xs font-semibold text-slate-400 uppercase tracking-widest mb-1">Pendiente de Pago</p>
-                                <h4 className={`text-4xl font-bold ${pendingAmount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                                    {pendingAmount.toLocaleString()}€
+                                <h4 className={`text-4xl font-bold ${hasDebt ? 'text-rose-600' : 'text-emerald-600'}`}>
+                                    {formatEuro(pendingAmount)}
                                 </h4>
                             </div>
-                            <div className="flex gap-2">
-                                <div className="px-3 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-bold">Sin avisos de deuda</div>
+                            <div>
+                                {hasDebt ? (
+                                    <span className="inline-flex items-center px-3 py-1 bg-rose-100 text-rose-700 rounded-full text-xs font-bold">
+                                        {pendingFees.length} {pendingFees.length === 1 ? 'cuota pendiente' : 'cuotas pendientes'}
+                                    </span>
+                                ) : (
+                                    <span className="inline-flex items-center px-3 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-bold">
+                                        Estás al corriente
+                                    </span>
+                                )}
+                            </div>
+                            <div className="flex flex-wrap gap-2 pt-1">
+                                {hasDebt && (
+                                    <button
+                                        type="button"
+                                        onClick={() => navigate('/cuotas')}
+                                        className="px-4 py-2 bg-primary text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors shadow-sm"
+                                    >
+                                        Pagar ahora
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => navigate('/cuotas?estado=pagada')}
+                                    className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-200 transition-colors"
+                                >
+                                    Ver facturas anteriores
+                                </button>
                             </div>
                         </div>
                         <div className="space-y-2">
-                            {myFees.slice(0, 3).map((f: Fee) => (
-                                <div key={f.id} className="flex justify-between items-center p-2 rounded-lg bg-slate-50 text-sm">
-                                    <span className="text-slate-600">{format(new Date(f.año, f.mes - 1), 'MMMM yyyy', { locale: es })}</span>
-                                    <span className={`font-bold ${f.estado === 'pagada' ? 'text-emerald-600' : 'text-slate-800'}`}>
-                                        {f.importe}€
-                                    </span>
-                                </div>
-                            ))}
+                            {displayedFees.length > 0 ? displayedFees.map((f: Fee) => {
+                                const isPaid = f.estado === 'pagada';
+                                const isOverdue = f.estado === 'vencida';
+                                return (
+                                    <div key={f.id} className="flex justify-between items-center gap-3 p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-sm">
+                                        <div className="min-w-0 flex-1">
+                                            <p className="font-semibold text-slate-800 truncate">
+                                                {f.concepto || 'Cuota de comunidad'}
+                                            </p>
+                                            <div className="flex items-center gap-2 mt-0.5">
+                                                <span className="text-xs text-slate-500 capitalize">
+                                                    {formatFeePeriod(f)}
+                                                </span>
+                                                <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                                                    isPaid
+                                                        ? 'bg-emerald-100 text-emerald-700'
+                                                        : isOverdue
+                                                        ? 'bg-rose-100 text-rose-700'
+                                                        : 'bg-amber-100 text-amber-700'
+                                                }`}>
+                                                    {f.estado}
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <span className={`font-bold whitespace-nowrap ${isPaid ? 'text-emerald-600' : isOverdue ? 'text-rose-600' : 'text-slate-800'}`}>
+                                            {formatEuro(f.importe)}
+                                        </span>
+                                    </div>
+                                );
+                            }) : (
+                                <p className="text-xs text-slate-400 italic py-4 text-center">No tienes cuotas registradas todavía</p>
+                            )}
                         </div>
                     </div>
                 </Card>
@@ -735,22 +845,106 @@ const OwnerDashboard = ({ data, navigate }: { data: DashboardData; navigate: Nav
                 </Card>
 
                 <Card className="border-none shadow-sm" title="Tablón de Anuncios">
-                    <div className="space-y-4">
-                        {announcements.slice(0, 3).map((ad: Announcement & { fecha_creacion?: string }) => (
-                            <div key={ad.id} className="relative pl-6 before:absolute before:left-0 before:top-2 before:bottom-2 before:w-1 before:bg-blue-500 before:rounded-full">
-                                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">
-                                    {format(new Date(ad.fecha || ad.fecha_creacion || ''), 'd MMM yyyy', { locale: es })}
+                    <div className="space-y-3">
+                        {sortedAnnouncements.length > 0 ? sortedAnnouncements.slice(0, 4).map((ad: AnnouncementWithMeta) => (
+                            <button
+                                key={ad.id}
+                                type="button"
+                                onClick={() => setSelectedAnnouncement(ad)}
+                                className="w-full text-left relative pl-6 pr-3 py-2.5 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer before:absolute before:left-2 before:top-3 before:bottom-3 before:w-1 before:bg-blue-500 before:rounded-full group"
+                            >
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none">
+                                        {formatSafeDate(ad.fecha || ad.fecha_creacion)}
+                                    </p>
+                                    <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                                        ad.importancia === 'urgente'
+                                            ? 'bg-rose-100 text-rose-700'
+                                            : ad.importancia === 'importante'
+                                            ? 'bg-amber-100 text-amber-700'
+                                            : 'bg-blue-50 text-blue-600'
+                                    }`}>
+                                        {ad.importancia || 'normal'}
+                                    </span>
+                                </div>
+                                <h5 className="text-sm font-bold text-slate-800 group-hover:text-blue-600 transition-colors">{ad.titulo}</h5>
+                                <p className="text-xs text-slate-500 mt-1 line-clamp-2">
+                                    {truncateText(ad.contenido)}
                                 </p>
-                                <h5 className="text-sm font-bold text-slate-800">{ad.titulo}</h5>
-                                <p className="text-xs text-slate-500 line-clamp-2 mt-1">{ad.contenido}</p>
-                            </div>
-                        ))}
+                            </button>
+                        )) : <EmptyState message="No hay anuncios publicados" />}
                     </div>
                 </Card>
             </div>
             
             {/* Modal de la Ficha */}
             {isProfileModalOpen && <ProfileModal />}
+
+            {/* Modal de detalle del anuncio */}
+            {selectedAnnouncement && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm animate-in fade-in duration-200"
+                    onClick={() => setSelectedAnnouncement(null)}
+                >
+                    <div
+                        className="w-full max-w-xl"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                    <Card
+                        className="w-full bg-white shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+                    >
+                        <div className="flex justify-between items-start gap-4 p-6 border-b border-slate-100 bg-slate-50">
+                            <div className="min-w-0">
+                                <span className={`inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full mb-2 ${
+                                    selectedAnnouncement.importancia === 'urgente'
+                                        ? 'bg-rose-100 text-rose-700'
+                                        : selectedAnnouncement.importancia === 'importante'
+                                        ? 'bg-amber-100 text-amber-700'
+                                        : 'bg-blue-100 text-blue-700'
+                                }`}>
+                                    {selectedAnnouncement.importancia || 'normal'}
+                                </span>
+                                <h2 className="text-xl font-bold text-slate-900">{selectedAnnouncement.titulo}</h2>
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-slate-500">
+                                    <span className="flex items-center gap-1">
+                                        <Calendar className="w-3.5 h-3.5" />
+                                        {formatSafeDate(selectedAnnouncement.fecha || selectedAnnouncement.fecha_creacion, "d 'de' MMMM yyyy")}
+                                    </span>
+                                    <span className="flex items-center gap-1">
+                                        <Users className="w-3.5 h-3.5" />
+                                        {getAnnouncementAuthor(selectedAnnouncement)}
+                                    </span>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedAnnouncement(null)}
+                                className="p-2 hover:bg-slate-200 rounded-full transition-colors text-slate-500 flex-shrink-0"
+                                aria-label="Cerrar anuncio"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+
+                        <div className="p-6 max-h-[65vh] overflow-y-auto">
+                            <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">
+                                {selectedAnnouncement.contenido}
+                            </p>
+                        </div>
+
+                        <div className="px-6 py-4 border-t border-slate-100 flex justify-end bg-slate-50/50">
+                            <button
+                                type="button"
+                                onClick={() => setSelectedAnnouncement(null)}
+                                className="px-5 py-2 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors"
+                            >
+                                Cerrar
+                            </button>
+                        </div>
+                    </Card>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
